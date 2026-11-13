@@ -1,0 +1,120 @@
+// Storage account: Tables (state), Blob (media/datasets/artifacts/logs), Queues (plan 03).
+param name string
+param location string
+@allowed(['Standard_LRS', 'Standard_ZRS'])
+param skuName string = 'Standard_LRS'
+@description('Origins allowed for direct browser uploads/previews (plan 07).')
+param corsOrigins array = []
+param apiPrincipalId string
+param workerPrincipalId string
+
+var containerNames = [
+  'source-videos'
+  'tracking-datasets'
+  'training-artifacts'
+  'job-logs'
+]
+var queueNames = [
+  'jobs-tracking'
+  'jobs-reanchor'
+  'jobs-training'
+  'jobs-media'
+  'jobs-tracking-poison'
+  'jobs-reanchor-poison'
+  'jobs-training-poison'
+  'jobs-media-poison'
+]
+
+resource account 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: name
+  location: location
+  kind: 'StorageV2'
+  sku: { name: skuName }
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    allowBlobPublicAccess: false
+    // No account keys: everything uses managed identity / user-delegation SAS.
+    allowSharedKeyAccess: false
+    defaultToOAuthAuthentication: true
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: account
+  name: 'default'
+  properties: {
+    cors: {
+      corsRules: empty(corsOrigins) ? [] : [
+        {
+          allowedOrigins: corsOrigins
+          allowedMethods: ['GET', 'HEAD', 'PUT', 'OPTIONS']
+          allowedHeaders: ['*']
+          exposedHeaders: ['ETag', 'x-ms-request-id', 'Content-Range', 'Accept-Ranges']
+          maxAgeInSeconds: 3600
+        }
+      ]
+    }
+  }
+}
+
+resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = [
+  for c in containerNames: {
+    parent: blobService
+    name: c
+    properties: { publicAccess: 'None' }
+  }
+]
+
+resource queueService 'Microsoft.Storage/storageAccounts/queueServices@2023-05-01' = {
+  parent: account
+  name: 'default'
+}
+
+resource queues 'Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01' = [
+  for q in queueNames: {
+    parent: queueService
+    name: q
+  }
+]
+
+// Built-in role definition ids.
+var roleTableContributor = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
+var roleBlobContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+var roleQueueContributor = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
+var roleQueueProcessor = '8a0f0c08-91a1-4084-bc3d-661d67233fed'
+var roleBlobDelegator = 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a'
+
+var apiRoles = [roleTableContributor, roleBlobContributor, roleQueueContributor, roleBlobDelegator]
+// Plan 03 keeps workers off Tables (they use the worker API). Blob contributor
+// is the interim grant until per-job SAS replaces it.
+var workerRoles = [roleQueueProcessor, roleBlobContributor]
+
+resource apiAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for role in apiRoles: {
+    scope: account
+    name: guid(account.id, apiPrincipalId, role)
+    properties: {
+      principalId: apiPrincipalId
+      principalType: 'ServicePrincipal'
+      roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', role)
+    }
+  }
+]
+
+resource workerAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
+  for role in workerRoles: {
+    scope: account
+    name: guid(account.id, workerPrincipalId, role)
+    properties: {
+      principalId: workerPrincipalId
+      principalType: 'ServicePrincipal'
+      roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', role)
+    }
+  }
+]
+
+output accountName string = account.name
+output tableEndpoint string = account.properties.primaryEndpoints.table
+output blobEndpoint string = account.properties.primaryEndpoints.blob
+output queueEndpoint string = account.properties.primaryEndpoints.queue
