@@ -13,7 +13,19 @@ var containerNames = [
   'tracking-datasets'
   'training-artifacts'
   'job-logs'
+  // Browsers upload here (single-blob upload links); verified files are copied
+  // to source-videos. Abandoned uploads are removed by the lifecycle rule below.
+  'uploads-staging'
+  // Run requests and idempotency records (plan 03).
+  'job-requests'
 ]
+
+@description('Days before an unfinished or leftover upload in uploads-staging is deleted.')
+@minValue(1)
+param stagingRetentionDays int = 2
+@description('Days before run request files and idempotency records in job-requests are deleted.')
+@minValue(1)
+param requestRetentionDays int = 14
 var queueNames = [
   'jobs-tracking'
   'jobs-reanchor'
@@ -49,8 +61,14 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
         {
           allowedOrigins: corsOrigins
           allowedMethods: ['GET', 'HEAD', 'PUT', 'OPTIONS']
-          allowedHeaders: ['*']
-          exposedHeaders: ['ETag', 'x-ms-request-id', 'Content-Range', 'Accept-Ranges']
+          allowedHeaders: [
+            'x-ms-blob-type'
+            'x-ms-blob-content-type'
+            'x-ms-version'
+            'content-md5'
+            'content-type'
+          ]
+          exposedHeaders: ['etag', 'content-length', 'content-range', 'accept-ranges', 'x-ms-request-id']
           maxAgeInSeconds: 3600
         }
       ]
@@ -65,6 +83,56 @@ resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2
     properties: { publicAccess: 'None' }
   }
 ]
+
+// Clean-up rules (plan 07): an upload that was never finished, a staging copy
+// that was never removed, and old run requests do not pile up. Unfinished block
+// uploads that are never committed are dropped by the service after a week.
+resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: account
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'expire-upload-staging'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+              prefixMatch: ['uploads-staging/']
+            }
+            actions: {
+              baseBlob: {
+                delete: {
+                  daysAfterModificationGreaterThan: stagingRetentionDays
+                }
+              }
+            }
+          }
+        }
+        {
+          name: 'expire-job-requests'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+              prefixMatch: ['job-requests/']
+            }
+            actions: {
+              baseBlob: {
+                delete: {
+                  daysAfterModificationGreaterThan: requestRetentionDays
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
 
 resource queueService 'Microsoft.Storage/storageAccounts/queueServices@2023-05-01' = {
   parent: account
