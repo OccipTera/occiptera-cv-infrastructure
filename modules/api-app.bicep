@@ -44,7 +44,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_CLIENT_ID', value: identityClientId }
           ])
           probes: [
-            { type: 'Liveness', httpGet: { path: '/frames/health', port: 8000 } }
+            { type: 'Liveness', httpGet: { path: '/health/live', port: 8000 } }
           ]
         }
       ]

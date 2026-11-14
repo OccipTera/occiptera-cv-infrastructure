@@ -87,13 +87,18 @@ module api 'modules/api-app.bicep' = {
     image: apiImage
     registryServer: acr.outputs.loginServer
     env: [
-      { name: 'AZURE_STORAGE_ACCOUNT', value: storage.outputs.accountName }
-      { name: 'AZURE_TABLE_ENDPOINT', value: storage.outputs.tableEndpoint }
-      { name: 'AZURE_BLOB_ENDPOINT', value: storage.outputs.blobEndpoint }
-      { name: 'AZURE_QUEUE_ENDPOINT', value: storage.outputs.queueEndpoint }
+      // Names must match what the API reads (backend/.env.example, docs/configuration.md).
+      { name: 'AZURE_TABLE_ACCOUNT_URL', value: storage.outputs.tableEndpoint }
+      { name: 'AZURE_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
+      { name: 'AZURE_QUEUE_ACCOUNT_URL', value: storage.outputs.queueEndpoint }
+      { name: 'CACHE_ENABLED', value: 'true' }
       { name: 'REDIS_HOST', value: redis.outputs.hostName }
-      { name: 'REDIS_SSL_PORT', value: string(redis.outputs.sslPort) }
-      { name: 'KEY_VAULT_URI', value: keyvault.outputs.vaultUri }
+      { name: 'REDIS_PORT', value: string(redis.outputs.sslPort) }
+      { name: 'REDIS_SSL', value: 'true' }
+      { name: 'REALTIME_ENABLED', value: 'true' }
+      { name: 'DISPATCH_MODE', value: 'queue' }
+      { name: 'CORS_ORIGINS', value: join(corsOrigins, ',') }
+      { name: 'AUTH_MODE', value: 'oidc' }
       { name: 'AUTH_REQUIRE_PRODUCTION', value: 'true' }
       { name: 'API_DOCS_ENABLED', value: 'false' }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }
