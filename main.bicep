@@ -96,7 +96,6 @@ module api 'modules/api-app.bicep' = {
       { name: 'REDIS_PORT', value: string(redis.outputs.sslPort) }
       { name: 'REDIS_SSL', value: 'true' }
       { name: 'REALTIME_ENABLED', value: 'true' }
-      { name: 'DISPATCH_MODE', value: 'queue' }
       { name: 'CORS_ORIGINS', value: join(corsOrigins, ',') }
       { name: 'AUTH_MODE', value: 'oidc' }
       { name: 'AUTH_REQUIRE_PRODUCTION', value: 'true' }
