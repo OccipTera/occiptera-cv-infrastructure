@@ -7,6 +7,8 @@ param identityClientId string
 param image string
 param registryServer string
 param env array = []
+@description('Secrets the container reads from Key Vault with its identity: { name, keyVaultUrl, identity }. An env entry uses one with secretRef.')
+param secrets array = []
 param cpu string = '0.5'
 param memory string = '1Gi'
 param minReplicas int = 1
@@ -30,6 +32,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         transport: 'auto'
         allowInsecure: false
       }
+      secrets: secrets
       registries: [
         { server: registryServer, identity: identityId }
       ]
@@ -44,6 +47,9 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_CLIENT_ID', value: identityClientId }
           ])
           probes: [
+            // The first start creates tables, queues and containers (several storage calls): give it time before the liveness
+            // probe may restart the replica.
+            { type: 'Startup', httpGet: { path: '/health/live', port: 8000 }, periodSeconds: 5, failureThreshold: 36 }
             { type: 'Liveness', httpGet: { path: '/health/live', port: 8000 } }
           ]
         }

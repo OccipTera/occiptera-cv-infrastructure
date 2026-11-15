@@ -20,4 +20,7 @@ resource redis 'Microsoft.Cache/redis@2024-03-01' = {
 }
 
 output hostName string = redis.properties.hostName
+// The cache's access key: Redis here is key-authenticated. It goes to Key Vault (main.bicep), never to a container as plain text.
+@secure()
+output primaryKey string = redis.listKeys().primaryKey
 output sslPort int = redis.properties.sslPort

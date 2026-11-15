@@ -60,6 +60,7 @@ module keyvault 'modules/keyvault.bicep' = {
     name: take('${base}-kv-${unique}', 24)
     location: location
     readerPrincipalIds: [identities.outputs.apiPrincipalId, identities.outputs.workerPrincipalId]
+    redisPrimaryKey: redis.outputs.primaryKey
   }
 }
 
@@ -98,6 +99,9 @@ module api 'modules/api-app.bicep' = {
     identityClientId: identities.outputs.apiClientId
     image: apiImage
     registryServer: acr.outputs.loginServer
+    secrets: [
+      { name: 'redis-key', keyVaultUrl: keyvault.outputs.redisKeySecretUri, identity: identities.outputs.apiId }
+    ]
     env: [
       // Names must match what the API reads (backend/.env.example, docs/configuration.md).
       { name: 'AZURE_TABLE_ACCOUNT_URL', value: storage.outputs.tableEndpoint }
@@ -107,6 +111,7 @@ module api 'modules/api-app.bicep' = {
       { name: 'REDIS_HOST', value: redis.outputs.hostName }
       { name: 'REDIS_PORT', value: string(redis.outputs.sslPort) }
       { name: 'REDIS_SSL', value: 'true' }
+      { name: 'REDIS_PASSWORD', secretRef: 'redis-key' }
       { name: 'REALTIME_ENABLED', value: 'true' }
       { name: 'CORS_ORIGINS', value: join(corsOrigins, ',') }
       { name: 'AUTH_MODE', value: 'oidc' }

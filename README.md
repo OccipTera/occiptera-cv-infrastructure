@@ -59,6 +59,14 @@ API (`AUTH_ISSUERS`, `AUTH_CLIENT_ID`, `AUTH_API_AUDIENCE`), the workers (`WORKE
 Pass `--worker-principal-id <workerIdentityPrincipalId>` (a Bicep output) to assign the `Worker` role in the same run; otherwise do it
 after the first deployment as below. It has not been run against a real tenant.
 
+## What is reachable from the internet (known, accepted for now)
+
+Storage (TLS 1.2, no public blob access, no shared keys), Redis (TLS only, key-authenticated), Key Vault (RBAC only) and the
+Container Apps ingress all have public endpoints; access is by identity or key, not by network. Putting Redis and Key Vault behind
+private endpoints needs a virtual network joined to the Container Apps environment, which these templates do not create. If your
+policy requires it, that is the next piece of infrastructure to add (and Redis then moves off its public endpoint). The Redis key
+is stored in Key Vault and given to the API as a secret reference, never as plain text in the container's settings.
+
 ## After the first deployment (manual, Entra side)
 
 1. **Give the workers' identity the API's `Worker` role.** The API accepts a worker's token only if it carries that app role.

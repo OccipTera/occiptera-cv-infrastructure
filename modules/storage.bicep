@@ -61,14 +61,10 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
         {
           allowedOrigins: corsOrigins
           allowedMethods: ['GET', 'HEAD', 'PUT', 'OPTIONS']
-          allowedHeaders: [
-            'x-ms-blob-type'
-            'x-ms-blob-content-type'
-            'x-ms-version'
-            'content-md5'
-            'content-type'
-          ]
-          exposedHeaders: ['etag', 'content-length', 'content-range', 'accept-ranges', 'x-ms-request-id']
+          // Every header: the links are scoped to one blob and expire, and the browser's upload sends x-ms-* headers that vary
+          // with the step. This rule is what the browser relies on in the cloud (the API cannot change CORS with a managed identity).
+          allowedHeaders: ['*']
+          exposedHeaders: ['*']
           maxAgeInSeconds: 3600
         }
       ]
