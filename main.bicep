@@ -1,6 +1,6 @@
-// CV Foundry — foundation infrastructure (plan 02).
-// GPU/CPU worker Jobs are added once plans 03 (queues + worker API) and 10
-// (images) land; the environment already has the T4 GPU profile for them.
+// CV Foundry — infrastructure (plan 02): monitoring, identities, storage, Redis, Key Vault, registry, the Container Apps
+// environment, the API, the SPA, and the queue-driven worker Jobs (media on CPU, tracking and training on the T4 profile).
+// Written but never compiled or deployed: run `az bicep build` and a what-if first (infra/README.md).
 targetScope = 'resourceGroup'
 
 @description('Short environment name, e.g. dev or prod. Used in resource names.')
@@ -11,6 +11,14 @@ param apiImage string
 param corsOrigins array = []
 param storageSku string = 'Standard_LRS'
 param enableGpuProfile bool = true
+@description('Worker images (the API image is apiImage). Placeholders until CI pushes them.')
+param mediaImage string
+param trackingImage string
+param trainingImage string
+@description('Sign-in: the tenant issuer(s), the SPA/API client id and the API audience (see docs/auth.md).')
+param authIssuers array
+param authClientId string
+param authApiAudience string
 
 var base = 'cvf-${envName}'
 var unique = uniqueString(resourceGroup().id)
@@ -98,6 +106,9 @@ module api 'modules/api-app.bicep' = {
       { name: 'REALTIME_ENABLED', value: 'true' }
       { name: 'CORS_ORIGINS', value: join(corsOrigins, ',') }
       { name: 'AUTH_MODE', value: 'oidc' }
+      { name: 'AUTH_ISSUERS', value: join(authIssuers, ',') }
+      { name: 'AUTH_CLIENT_ID', value: authClientId }
+      { name: 'AUTH_API_AUDIENCE', value: authApiAudience }
       { name: 'AUTH_REQUIRE_PRODUCTION', value: 'true' }
       { name: 'API_DOCS_ENABLED', value: 'false' }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }
@@ -105,6 +116,83 @@ module api 'modules/api-app.bicep' = {
   }
 }
 
+// Queue workers. They call the API back with a token from their managed identity, so WORKER_SHARED_SECRET is not set anywhere
+// (which turns the shared-secret path off). The identity needs the API app's `Worker` role: see infra/README.md.
+var workerApiUrl = 'https://${api.outputs.fqdn}'
+var workerApiScope = '${authApiAudience}/.default'
+
+module mediaJob 'modules/worker-job.bicep' = {
+  name: 'job-media'
+  params: {
+    name: '${base}-media'
+    location: location
+    environmentId: acaEnv.outputs.environmentId
+    identityId: identities.outputs.workerId
+    identityClientId: identities.outputs.workerClientId
+    image: mediaImage
+    registryServer: acr.outputs.loginServer
+    workloadProfileName: 'Consumption'
+    cpu: '2'
+    memory: '4Gi'
+    queueNames: ['jobs-media']
+    storageAccountName: storage.outputs.accountName
+    queueEndpoint: storage.outputs.queueEndpoint
+    blobEndpoint: storage.outputs.blobEndpoint
+    apiUrl: workerApiUrl
+    apiScope: workerApiScope
+    replicaTimeoutSeconds: 3600
+  }
+}
+
+module trackingJob 'modules/worker-job.bicep' = if (enableGpuProfile) {
+  name: 'job-tracking'
+  params: {
+    name: '${base}-tracking'
+    location: location
+    environmentId: acaEnv.outputs.environmentId
+    identityId: identities.outputs.workerId
+    identityClientId: identities.outputs.workerClientId
+    image: trackingImage
+    registryServer: acr.outputs.loginServer
+    workloadProfileName: 'gpu-t4'
+    cpu: '8'
+    memory: '56Gi'
+    queueNames: ['jobs-tracking', 'jobs-reanchor']
+    storageAccountName: storage.outputs.accountName
+    queueEndpoint: storage.outputs.queueEndpoint
+    blobEndpoint: storage.outputs.blobEndpoint
+    apiUrl: workerApiUrl
+    apiScope: workerApiScope
+    maxExecutions: 2
+    replicaTimeoutSeconds: 14400
+  }
+}
+
+module trainingJob 'modules/worker-job.bicep' = if (enableGpuProfile) {
+  name: 'job-training'
+  params: {
+    name: '${base}-training'
+    location: location
+    environmentId: acaEnv.outputs.environmentId
+    identityId: identities.outputs.workerId
+    identityClientId: identities.outputs.workerClientId
+    image: trainingImage
+    registryServer: acr.outputs.loginServer
+    workloadProfileName: 'gpu-t4'
+    cpu: '8'
+    memory: '56Gi'
+    queueNames: ['jobs-training']
+    storageAccountName: storage.outputs.accountName
+    queueEndpoint: storage.outputs.queueEndpoint
+    blobEndpoint: storage.outputs.blobEndpoint
+    apiUrl: workerApiUrl
+    apiScope: workerApiScope
+    maxExecutions: 1
+    replicaTimeoutSeconds: 86400
+  }
+}
+
+output workerIdentityPrincipalId string = identities.outputs.workerPrincipalId
 output apiUrl string = 'https://${api.outputs.fqdn}'
 output spaHostname string = swa.outputs.defaultHostname
 output registryLoginServer string = acr.outputs.loginServer

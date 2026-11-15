@@ -152,11 +152,14 @@ var roleBlobContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 var roleQueueContributor = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
 var roleQueueProcessor = '8a0f0c08-91a1-4084-bc3d-661d67233fed'
 var roleBlobDelegator = 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a'
+// Lets the job scaler read how many messages are waiting (queue length) with the workers' identity. Confirm the id in the
+// portal (Storage Queue Data Reader) if the deployment reports an unknown role definition.
+var roleQueueReader = '19e7f393-937e-4f77-808e-94535e297925'
 
 var apiRoles = [roleTableContributor, roleBlobContributor, roleQueueContributor, roleBlobDelegator]
 // Plan 03 keeps workers off Tables (they use the worker API). Blob contributor
 // is the interim grant until per-job SAS replaces it.
-var workerRoles = [roleQueueProcessor, roleBlobContributor]
+var workerRoles = [roleQueueProcessor, roleQueueReader, roleBlobContributor]
 
 resource apiAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
   for role in apiRoles: {
