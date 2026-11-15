@@ -22,6 +22,23 @@ az deployment group create  -g cvf-dev -f main.bicep -p parameters/dev.biceppara
 Before the first deployment fill in `parameters/*.bicepparam`: `authIssuers`, `authClientId`, `authApiAudience` (from your
 Entra app registrations, see `docs/auth.md`) and `corsOrigins`.
 
+## Entra app registrations (before the first deployment)
+
+`infra/entra/entra_setup.py` creates what sign-in needs through Microsoft Graph (it uses the Azure CLI's sign-in; you need
+permission to create app registrations in the tenant):
+
+```
+az login
+python infra/entra/entra_setup.py --name cvfoundry-dev --spa-redirect https://<spa host>/ --spa-redirect http://localhost:5173/ --dry-run
+python infra/entra/entra_setup.py --name cvfoundry-dev --spa-redirect https://<spa host>/ --spa-redirect http://localhost:5173/
+```
+
+Read the `--dry-run` output first: it prints every request and sends nothing. It makes an API app (scope `access_as_user`, app role
+`Worker`, version 2.0 tokens) and a SPA app (browser sign-in, pre-authorised for the scope, no secret), and prints the values for the
+API (`AUTH_ISSUERS`, `AUTH_CLIENT_ID`, `AUTH_API_AUDIENCE`), the workers (`WORKER_API_SCOPE`) and `parameters/*.bicepparam`.
+Pass `--worker-principal-id <workerIdentityPrincipalId>` (a Bicep output) to assign the `Worker` role in the same run; otherwise do it
+after the first deployment as below. It has not been run against a real tenant.
+
 ## After the first deployment (manual, Entra side)
 
 1. **Give the workers' identity the API's `Worker` role.** The API accepts a worker's token only if it carries that app role.
