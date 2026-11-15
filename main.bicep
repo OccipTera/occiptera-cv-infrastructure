@@ -19,6 +19,10 @@ param trainingImage string
 param authIssuers array
 param authClientId string
 param authApiAudience string
+@description('Monthly cost budget for this resource group, in the subscription currency. 0 creates none.')
+param budgetAmount int = 0
+@description('Who is e-mailed at 80 % and 100 % of the budget (and when 100 % is forecast).')
+param budgetContacts array = []
 
 var base = 'cvf-${envName}'
 var unique = uniqueString(resourceGroup().id)
@@ -189,6 +193,15 @@ module trainingJob 'modules/worker-job.bicep' = if (enableGpuProfile) {
     apiScope: workerApiScope
     maxExecutions: 1
     replicaTimeoutSeconds: 86400
+  }
+}
+
+module budget 'modules/budget.bicep' = if (budgetAmount > 0 && !empty(budgetContacts)) {
+  name: 'budget'
+  params: {
+    name: '${base}-budget'
+    amount: budgetAmount
+    contactEmails: budgetContacts
   }
 }
 

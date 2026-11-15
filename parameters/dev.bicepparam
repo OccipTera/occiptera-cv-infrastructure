@@ -15,3 +15,6 @@ param trainingImage = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:late
 param authIssuers = ['https://login.microsoftonline.com/<TENANT_ID>/v2.0']
 param authClientId = '<SPA_APPLICATION_CLIENT_ID>'
 param authApiAudience = 'api://<API_APPLICATION_ID>'
+// A monthly cost budget with e-mail warnings (0 = none). GPU time is the cost to watch.
+param budgetAmount = 0
+param budgetContacts = []

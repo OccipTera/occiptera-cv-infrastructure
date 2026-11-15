@@ -19,6 +19,9 @@ az deployment group what-if -g cvf-dev -f main.bicep -p parameters/dev.biceppara
 az deployment group create  -g cvf-dev -f main.bicep -p parameters/dev.bicepparam
 ```
 
+Set `budgetAmount` (and `budgetContacts`) to get a monthly cost budget with e-mail warnings at 80 % and 100 % and when 100 % is forecast;
+with a GPU profile that is worth doing before the first real run.
+
 Before the first deployment fill in `parameters/*.bicepparam`: `authIssuers`, `authClientId`, `authApiAudience` (from your
 Entra app registrations, see `docs/auth.md`) and `corsOrigins`.
 
