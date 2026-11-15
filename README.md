@@ -77,7 +77,7 @@ is stored in Key Vault and given to the API as a secret reference, never as plai
 2. Add `https://<spa hostname>` to `corsOrigins` and redeploy (the storage CORS rule and the API's `CORS_ORIGINS` follow it).
 3. Build and push the images, then update the `*Image` parameters (see `.github/workflows/ci.yml` for how they are built).
 
-Status: written but NOT yet compiled or deployed (no Bicep CLI was available when authoring). Run
-`az bicep build -f main.bicep` and a `what-if` before the first deploy. Things to confirm the first time: the module API
-versions, the GPU workload profile name and the CPU/memory a GPU job may ask for, that the queue scaler authenticates with the
-identity (`identity:` on the scale rule), and the built-in role ids in `modules/storage.bicep`.
+Status: compiled and linted clean with Bicep 0.49.2 (all modules, `main.bicep` and both parameter files build); NOT yet deployed.
+The compile found one real problem, fixed: the queue scale rule's `identity` is only accepted from `Microsoft.App/jobs@2025-01-01`. CI now compiles them on every change (job `infra`). A what-if and the first deployment need a subscription. Things to confirm the
+first time: the GPU workload profile name and the CPU/memory a GPU job may ask for, that the queue scaler authenticates with the
+identity, and the built-in role ids in `modules/storage.bicep` (a compile cannot check them).

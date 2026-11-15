@@ -29,7 +29,7 @@ param replicaTimeoutSeconds int = 14400
 @description('Extra environment variables (name/value objects) on top of the common ones.')
 param env array = []
 
-resource job 'Microsoft.App/jobs@2024-03-01' = {
+resource job 'Microsoft.App/jobs@2025-01-01' = {
   name: name
   location: location
   identity: {
