@@ -56,8 +56,8 @@ python infra/entra/entra_setup.py --name cvfoundry-dev --spa-redirect https://<s
 Read the `--dry-run` output first: it prints every request and sends nothing. It makes an API app (scope `access_as_user`, app role
 `Worker`, version 2.0 tokens) and a SPA app (browser sign-in, pre-authorised for the scope, no secret), and prints the values for the
 API (`AUTH_ISSUERS`, `AUTH_CLIENT_ID`, `AUTH_API_AUDIENCE`), the workers (`WORKER_API_SCOPE`) and `parameters/*.bicepparam`.
-Pass `--worker-principal-id <workerIdentityPrincipalId>` (a Bicep output) to assign the `Worker` role in the same run; otherwise do it
-after the first deployment as below. It has not been run against a real tenant.
+The workers' identity only exists after the first Bicep deployment, so the script ends by printing the exact `az rest` command that assigns
+the `Worker` role (fill in the Bicep output `workerIdentityPrincipalId`). Do not run the script twice for one environment: it creates new apps each time. It has not been run against a real tenant.
 
 ## What is reachable from the internet (known, accepted for now)
 

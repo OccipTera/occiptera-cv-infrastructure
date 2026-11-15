@@ -124,6 +124,7 @@ def run(graph: Graph, *, name: str, redirect_uris: list[str], tenant_id: str, wo
         "WORKER_API_SCOPE": f"api://{api_app_id}/.default",
         "apiAppObjectId": api_app["id"],
         "apiServicePrincipalId": api_sp["id"],
+        "workerRoleId": role_id,
     }
 
 
@@ -185,9 +186,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  param authClientId = '{values['AUTH_CLIENT_ID']}'")
     print(f"  param authApiAudience = '{values['AUTH_API_AUDIENCE']}'")
     if not args.worker_principal_id:
-        print("\nThe Worker role was not assigned (no --worker-principal-id). After the first Bicep deployment, assign it to the")
-        print(f"workers' identity on the API's enterprise application (service principal {values['apiServicePrincipalId']}), in the portal")
-        print("or by running this script's Graph call yourself: POST /servicePrincipals/<id>/appRoleAssignedTo (see infra/README.md).")
+        print("\nThe Worker role is not assigned yet: the workers' identity only exists after the first Bicep deployment.")
+        print("Then assign it (put the identity's object id, the Bicep output workerIdentityPrincipalId, in place of <worker>):")
+        print(
+            "  az rest --method POST --headers Content-Type=application/json "
+            f"--url {GRAPH}/servicePrincipals/{values['apiServicePrincipalId']}/appRoleAssignedTo "
+            f"--body '{json.dumps(role_assignment_body('<worker>', values['apiServicePrincipalId'], values['workerRoleId']))}'"
+        )
     return 0
 
 
