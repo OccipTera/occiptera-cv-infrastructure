@@ -25,6 +25,23 @@ with a GPU profile that is worth doing before the first real run.
 Before the first deployment fill in `parameters/*.bicepparam`: `authIssuers`, `authClientId`, `authApiAudience` (from your
 Entra app registrations, see `docs/auth.md`) and `corsOrigins`.
 
+## Deploying from GitHub (`.github/workflows/deploy.yml`)
+
+A manual workflow (Actions tab, choose `dev` or `prod`): it compiles the templates, shows a what-if, deploys the infrastructure,
+builds and pushes the four images to the registry tagged with the commit, redeploys with those images, and publishes the web app
+(with its `config.json` and Content-Security-Policy). It signs in to Azure with a short-lived token, so no secret is stored.
+One-time setup per environment:
+
+1. Create an Entra app (or use a managed identity) for deployments and give it **Contributor** on the resource group
+   (and **User Access Administrator** or Owner if the template creates role assignments, which it does).
+2. On that app add a **federated credential**: issuer `https://token.actions.githubusercontent.com`, subject
+   `repo:<owner>/<repo>:environment:<dev|prod>`.
+3. In GitHub, create the Environments `dev` and `prod`, add the variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+   `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` to each, and add required reviewers to `prod`.
+
+The parameter files read the image names from the environment (`readEnvironmentVariable`), so the first deployment, before any
+image exists, starts the apps with a placeholder. It has not been run.
+
 ## Entra app registrations (before the first deployment)
 
 `infra/entra/entra_setup.py` creates what sign-in needs through Microsoft Graph (it uses the Azure CLI's sign-in; you need
