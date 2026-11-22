@@ -9,6 +9,12 @@ serverless T4 GPU profile), the API container app, a Static Web App, and the que
 from zero on its queues, runs one message per execution (`WORKER_MODE=single`) and calls the API back with a token
 from its managed identity (`WORKER_API_SCOPE`), so `WORKER_SHARED_SECRET` is set nowhere.
 
+**Redis is optional** (`enableRedis`, false in `dev.bicepparam`, true in `prod.bicepparam`). Off, no cache is created, the API gets
+`CACHE_ENABLED=false` and `REALTIME_BACKEND=memory` (live logs and progress stay inside the one API process) and is limited to one replica;
+events are lost on a restart and the web app falls back to polling. To turn it back on set `enableRedis = true`. Note that Azure Cache
+for Redis is being retired for new instances (a deployment is refused with "create Azure Managed Redis instead"), so `modules/redis.bicep`
+must first be moved to `Microsoft.Cache/redisEnterprise` (Azure Managed Redis) before it can be enabled in a new subscription.
+
 Not yet included: the Azure Files mount for extra SAM 2 checkpoints (each GPU execution downloads a
 non-default checkpoint on first use, hash-checked; the default one is in the image).
 

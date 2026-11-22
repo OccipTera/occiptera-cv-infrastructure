@@ -11,6 +11,8 @@ param apiImage string
 param corsOrigins array = []
 param storageSku string = 'Standard_LRS'
 param enableGpuProfile bool = true
+@description('Azure Cache for Redis for the cache and the live streams. Off: the API keeps its streams in memory (one replica, lost on restart) and has no cache.')
+param enableRedis bool = true
 @description('Worker images (the API image is apiImage). Placeholders until CI pushes them.')
 param mediaImage string
 param trackingImage string
@@ -49,7 +51,7 @@ module storage 'modules/storage.bicep' = {
   }
 }
 
-module redis 'modules/redis.bicep' = {
+module redis 'modules/redis.bicep' = if (enableRedis) {
   name: 'redis'
   params: { name: '${base}-${take(unique, 6)}', location: location }
 }
@@ -60,7 +62,8 @@ module keyvault 'modules/keyvault.bicep' = {
     name: take('${base}-kv-${unique}', 24)
     location: location
     readerPrincipalIds: [identities.outputs.apiPrincipalId, identities.outputs.workerPrincipalId]
-    redisPrimaryKey: redis.outputs.primaryKey
+    redisPrimaryKey: redis.?outputs.primaryKey ?? ''
+    enableRedis: enableRedis
   }
 }
 
@@ -99,19 +102,25 @@ module api 'modules/api-app.bicep' = {
     identityClientId: identities.outputs.apiClientId
     image: apiImage
     registryServer: acr.outputs.loginServer
-    secrets: [
+    // Without Redis the in-memory streams only work inside one process, so there is exactly one API replica.
+    maxReplicas: enableRedis ? 3 : 1
+    secrets: enableRedis ? [
       { name: 'redis-key', keyVaultUrl: keyvault.outputs.redisKeySecretUri, identity: identities.outputs.apiId }
-    ]
-    env: [
+    ] : []
+    env: concat(enableRedis ? [
+      { name: 'CACHE_ENABLED', value: 'true' }
+      { name: 'REDIS_HOST', value: redis!.outputs.hostName }
+      { name: 'REDIS_PORT', value: string(redis!.outputs.sslPort) }
+      { name: 'REDIS_SSL', value: 'true' }
+      { name: 'REDIS_PASSWORD', secretRef: 'redis-key' }
+    ] : [
+      { name: 'CACHE_ENABLED', value: 'false' }
+      { name: 'REALTIME_BACKEND', value: 'memory' }
+    ], [
       // Names must match what the API reads (backend/.env.example, docs/configuration.md).
       { name: 'AZURE_TABLE_ACCOUNT_URL', value: storage.outputs.tableEndpoint }
       { name: 'AZURE_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
       { name: 'AZURE_QUEUE_ACCOUNT_URL', value: storage.outputs.queueEndpoint }
-      { name: 'CACHE_ENABLED', value: 'true' }
-      { name: 'REDIS_HOST', value: redis.outputs.hostName }
-      { name: 'REDIS_PORT', value: string(redis.outputs.sslPort) }
-      { name: 'REDIS_SSL', value: 'true' }
-      { name: 'REDIS_PASSWORD', secretRef: 'redis-key' }
       { name: 'REALTIME_ENABLED', value: 'true' }
       { name: 'CORS_ORIGINS', value: join(corsOrigins, ',') }
       { name: 'AUTH_MODE', value: 'oidc' }
@@ -121,7 +130,7 @@ module api 'modules/api-app.bicep' = {
       { name: 'AUTH_REQUIRE_PRODUCTION', value: 'true' }
       { name: 'API_DOCS_ENABLED', value: 'false' }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }
-    ]
+    ])
   }
 }
 

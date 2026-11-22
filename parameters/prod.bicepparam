@@ -8,6 +8,7 @@ param apiImage = readEnvironmentVariable('API_IMAGE', 'mcr.microsoft.com/azuredo
 param corsOrigins = []
 param storageSku = 'Standard_ZRS'
 param enableGpuProfile = true
+param enableRedis = true
 param mediaImage = readEnvironmentVariable('MEDIA_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
 param trackingImage = readEnvironmentVariable('TRACKING_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
 param trainingImage = readEnvironmentVariable('TRAINING_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')

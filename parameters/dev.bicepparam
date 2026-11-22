@@ -8,6 +8,9 @@ param corsOrigins = []
 param storageSku = 'Standard_LRS'
 // Flip to true once GPU quota is approved in the target region.
 param enableGpuProfile = false
+// Off for now: no Redis (Azure Cache for Redis is being retired for new instances; Azure Managed Redis replaces it). The API keeps its
+// live streams in memory with one replica. Set to true again once the redis module is moved to Azure Managed Redis.
+param enableRedis = false
 param mediaImage = readEnvironmentVariable('MEDIA_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
 param trackingImage = readEnvironmentVariable('TRACKING_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
 param trainingImage = readEnvironmentVariable('TRAINING_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')

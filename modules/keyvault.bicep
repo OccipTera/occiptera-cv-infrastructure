@@ -4,7 +4,9 @@ param location string
 param readerPrincipalIds array
 @secure()
 @description('The Redis access key, stored as a secret the API container reads through its identity.')
-param redisPrimaryKey string
+param redisPrimaryKey string = ''
+@description('False when there is no Redis: no secret is stored.')
+param enableRedis bool = true
 
 resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: name
@@ -33,7 +35,7 @@ resource readers 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
   }
 ]
 
-resource redisKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+resource redisKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (enableRedis) {
   parent: vault
   name: 'redis-primary-key'
   properties: {
@@ -41,6 +43,6 @@ resource redisKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   }
 }
 
-output redisKeySecretUri string = redisKey.properties.secretUri
+output redisKeySecretUri string = redisKey.?properties.secretUri ?? ''
 output vaultUri string = vault.properties.vaultUri
 output vaultName string = vault.name
