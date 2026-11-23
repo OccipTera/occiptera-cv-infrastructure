@@ -4,7 +4,7 @@ param envName = 'dev'
 // The deploy workflow sets API_IMAGE, MEDIA_IMAGE, TRACKING_IMAGE and TRAINING_IMAGE; without them (the first deployment,
 // before any image is pushed) the apps start with a placeholder image.
 param apiImage = readEnvironmentVariable('API_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
-param corsOrigins = []
+param corsOrigins = ['https://victorious-sky-0b838320f.8.azurestaticapps.net']
 param storageSku = 'Standard_LRS'
 // Flip to true once GPU quota is approved in the target region.
 param enableGpuProfile = false
