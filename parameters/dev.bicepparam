@@ -15,9 +15,9 @@ param mediaImage = readEnvironmentVariable('MEDIA_IMAGE', 'mcr.microsoft.com/azu
 param trackingImage = readEnvironmentVariable('TRACKING_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
 param trainingImage = readEnvironmentVariable('TRAINING_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
 // Sign-in: fill in from your Entra tenant and the app registrations (docs/auth.md).
-param authIssuers = ['https://login.microsoftonline.com/<TENANT_ID>/v2.0']
-param authClientId = '<SPA_APPLICATION_CLIENT_ID>'
-param authApiAudience = 'api://<API_APPLICATION_ID>'
+param authIssuers = ['https://login.microsoftonline.com/9d217897-0196-4c0e-9802-6c99ce386c25/v2.0']
+param authClientId = '2b5e0bb2-85d8-4415-b96b-876fa3914eba'
+param authApiAudience = 'api://684fb724-5594-46c4-b3fc-8edbc7b291da'
 // A monthly cost budget with e-mail warnings (0 = none). GPU time is the cost to watch.
-param budgetAmount = 0
-param budgetContacts = []
+param budgetAmount = 30
+param budgetContacts = ['madusanka.wettewa@gmail.com']
