@@ -1,4 +1,5 @@
 name: Deploy infrastructure
+# (Registered with GitHub on the first push after Actions was enabled.)
 
 # Creates or updates the Azure resources. It never changes what runs in them: before every deployment it reads the images
 # that are live (the services deploy those themselves) and hands them to the templates, so an infrastructure change cannot
