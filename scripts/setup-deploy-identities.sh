@@ -28,6 +28,13 @@ SUBSCRIPTION="$(az account show --query id -o tsv)"
 GROUP_ID="/subscriptions/${SUBSCRIPTION}/resourceGroups/${GROUP}"
 REGISTRY_ID="$(az acr list -g "$GROUP" --query '[0].id' -o tsv)"
 
+# GitHub puts the numeric ids of the organisation and the repository in the token's subject when the organisation uses
+# immutable (id-based) subjects: repo:<org>@<org id>/<repo>@<repo id>:environment:<env>. Use whichever the repository emits.
+oidc_subject() {
+  local repo="$1"
+  echo "repo:${ORG}@$(gh api "orgs/${ORG}" --jq .id)/${repo}@$(gh api "repos/${ORG}/${repo}" --jq .id):environment:${ENVIRONMENT}"
+}
+
 identity() {
   local repo="$1"
   local name="${BASE}-deploy-${repo#occiptera-cv-}"
@@ -35,7 +42,7 @@ identity() {
   # Safe to run again: update the credential when it already exists.
   for verb in create update; do
   if run az identity federated-credential "$verb" --name "github-${ENVIRONMENT}" --identity-name "$name" --resource-group "$GROUP" \
-    --issuer "https://token.actions.githubusercontent.com" --subject "repo:${ORG}/${repo}:environment:${ENVIRONMENT}" \
+    --issuer "https://token.actions.githubusercontent.com" --subject "$(oidc_subject "$repo")" \
     --audiences api://AzureADTokenExchange -o none 2>/dev/null; then break; fi
   done
   PRINCIPAL="$(az identity show --name "$name" --resource-group "$GROUP" --query principalId -o tsv 2>/dev/null || echo "<principal-of-${name}>")"
