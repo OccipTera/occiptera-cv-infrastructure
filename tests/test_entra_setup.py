@@ -5,6 +5,8 @@ import re
 import uuid
 from pathlib import Path
 
+import pytest
+
 # The folder that holds entra/entra_setup.py: infra/ in the monorepo, the repository root in the split.
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("entra_setup", REPO / "entra" / "entra_setup.py")
@@ -55,7 +57,7 @@ def test_the_api_app_issues_v2_tokens_and_exposes_the_scope_and_the_worker_role(
 
 
 def test_the_scope_and_role_names_are_the_ones_the_api_checks():
-    from cvf_core.auth import claims
+    claims = pytest.importorskip("cvf_core.auth.claims", reason="the core package is not installed in this repository")
 
     assert entra.SCOPE_NAME == "access_as_user"  # AUTH_REQUIRED_SCOPE's default
     assert entra.ROLE_NAME == claims.WORKER_ROLE
@@ -109,8 +111,6 @@ def test_the_values_it_prints_are_the_ones_the_api_and_the_workers_read():
 
 
 def test_a_dry_run_sends_nothing_and_redirects_must_be_https_or_localhost(capsys):
-    import pytest
-
     assert entra.main(["--name", "x", "--spa-redirect", "https://a.example.com/", "--dry-run"]) == 0
     assert "POST https://graph.microsoft.com/v1.0/applications" in capsys.readouterr().out
     with pytest.raises(SystemExit):
