@@ -5,8 +5,17 @@ import re
 import uuid
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
-spec = importlib.util.spec_from_file_location("entra_setup", REPO / "infra" / "entra" / "entra_setup.py")
+# The folder that holds entra/entra_setup.py: infra/ in the monorepo, the repository root in the split.
+REPO = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("entra_setup", REPO / "entra" / "entra_setup.py")
+
+
+def _env_example() -> Path | None:
+    """The API's .env.example, when it is reachable: the monorepo's backend/.env.example or the API repository's."""
+    for candidate in (REPO / "backend" / ".env.example", REPO.parent / "backend" / ".env.example", REPO / ".env.example"):
+        if candidate.is_file():
+            return candidate
+    return None
 entra = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(entra)
 
@@ -91,7 +100,10 @@ def test_the_values_it_prints_are_the_ones_the_api_and_the_workers_read():
     _, values = _run()
     assert values["AUTH_ISSUERS"] == "https://login.microsoftonline.com/tenant-1/v2.0"
     assert values["WORKER_API_SCOPE"] == values["AUTH_API_AUDIENCE"] + "/.default"
-    env = (REPO / "backend" / ".env.example").read_text(encoding="utf-8")
+    env_example = _env_example()
+    if env_example is None:
+        pytest.skip("the API's .env.example is not reachable from this layout")
+    env = env_example.read_text(encoding="utf-8")
     for name in ("AUTH_ISSUERS", "AUTH_CLIENT_ID", "AUTH_API_AUDIENCE", "WORKER_API_SCOPE"):
         assert re.search(rf"^#?\s*{name}=", env, re.M), f"{name} is not documented in .env.example"
 
