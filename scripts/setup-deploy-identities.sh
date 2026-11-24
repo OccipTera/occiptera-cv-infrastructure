@@ -48,6 +48,10 @@ echo "occiptera-cv-infrastructure AZURE_CLIENT_ID=$CLIENT"
 
 deploy_to() {
   local repo="$1" resource="$2" type="$3"
+  if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "$resource" --resource-type "$type" -o none 2>/dev/null; then
+    echo "skipped $repo: $resource does not exist in $GROUP yet (for the GPU workers: enableGpuProfile is off); run again after the infrastructure creates it"
+    return 0
+  fi
   identity "$repo"
   grant Contributor "$(resource_id "$resource" "$type")"
   grant AcrPush "$REGISTRY_ID"
