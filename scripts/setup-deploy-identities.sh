@@ -13,6 +13,8 @@
 #   occiptera-cv-ui              Contributor on the web app's Static Web App only
 #   occiptera-cv-site            Contributor on the site's Static Web App only (when it exists)
 set -euo pipefail
+# Git Bash on Windows would turn /subscriptions/... into a Windows path.
+export MSYS_NO_PATHCONV=1
 
 ENVIRONMENT="${1:?usage: setup-deploy-identities.sh <dev|prod> <resource-group> [--dry-run]}"
 GROUP="${2:?usage: setup-deploy-identities.sh <dev|prod> <resource-group> [--dry-run]}"
@@ -30,9 +32,12 @@ identity() {
   local repo="$1"
   local name="${BASE}-deploy-${repo#occiptera-cv-}"
   run az identity create --name "$name" --resource-group "$GROUP" -o none
-  run az identity federated-credential create --name "github-${ENVIRONMENT}" --identity-name "$name" --resource-group "$GROUP" \
+  # Safe to run again: update the credential when it already exists.
+  for verb in create update; do
+  if run az identity federated-credential "$verb" --name "github-${ENVIRONMENT}" --identity-name "$name" --resource-group "$GROUP" \
     --issuer "https://token.actions.githubusercontent.com" --subject "repo:${ORG}/${repo}:environment:${ENVIRONMENT}" \
-    --audiences api://AzureADTokenExchange -o none
+    --audiences api://AzureADTokenExchange -o none 2>/dev/null; then break; fi
+  done
   PRINCIPAL="$(az identity show --name "$name" --resource-group "$GROUP" --query principalId -o tsv 2>/dev/null || echo "<principal-of-${name}>")"
   CLIENT="$(az identity show --name "$name" --resource-group "$GROUP" --query clientId -o tsv 2>/dev/null || echo "<client-of-${name}>")"
 }
