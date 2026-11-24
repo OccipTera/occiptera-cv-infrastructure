@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# One deployment identity per repository and environment, each allowed to touch only what that repository deploys.
+# Run once per environment after the first infrastructure deployment, as someone who may create identities and role assignments.
+#
+#   scripts/setup-deploy-identities.sh <dev|prod> <resource-group> [--dry-run]
+#
+# Each identity gets a federated credential (no secret): subject repo:OccipTera/<repo>:environment:<env>.
+#   occiptera-cv-infrastructure  Contributor + User Access Administrator on the resource group (it owns the templates)
+#   occiptera-cv-api             Contributor on the API app only, AcrPush on the registry
+#   occiptera-cv-media-worker    Contributor on the media job only, AcrPush on the registry
+#   occiptera-cv-tracking-worker Contributor on the tracking job only, AcrPush on the registry
+#   occiptera-cv-training-worker Contributor on the training job only, AcrPush on the registry
+#   occiptera-cv-ui              Contributor on the web app's Static Web App only
+#   occiptera-cv-site            Contributor on the site's Static Web App only (when it exists)
+set -euo pipefail
+
+ENVIRONMENT="${1:?usage: setup-deploy-identities.sh <dev|prod> <resource-group> [--dry-run]}"
+GROUP="${2:?usage: setup-deploy-identities.sh <dev|prod> <resource-group> [--dry-run]}"
+DRY="${3:-}"
+ORG="OccipTera"
+BASE="cvf-${ENVIRONMENT}"
+
+run() { echo "+ $*"; [ "$DRY" = "--dry-run" ] || "$@"; }
+
+SUBSCRIPTION="$(az account show --query id -o tsv)"
+GROUP_ID="/subscriptions/${SUBSCRIPTION}/resourceGroups/${GROUP}"
+REGISTRY_ID="$(az acr list -g "$GROUP" --query '[0].id' -o tsv)"
+
+identity() {
+  local repo="$1"
+  local name="${BASE}-deploy-${repo#occiptera-cv-}"
+  run az identity create --name "$name" --resource-group "$GROUP" -o none
+  run az identity federated-credential create --name "github-${ENVIRONMENT}" --identity-name "$name" --resource-group "$GROUP" \
+    --issuer "https://token.actions.githubusercontent.com" --subject "repo:${ORG}/${repo}:environment:${ENVIRONMENT}" \
+    --audiences api://AzureADTokenExchange -o none
+  PRINCIPAL="$(az identity show --name "$name" --resource-group "$GROUP" --query principalId -o tsv 2>/dev/null || echo "<principal-of-${name}>")"
+  CLIENT="$(az identity show --name "$name" --resource-group "$GROUP" --query clientId -o tsv 2>/dev/null || echo "<client-of-${name}>")"
+}
+
+grant() { run az role assignment create --assignee-object-id "$PRINCIPAL" --assignee-principal-type ServicePrincipal --role "$1" --scope "$2" -o none; }
+
+resource_id() { az resource show -g "$GROUP" -n "$1" --resource-type "$2" --query id -o tsv 2>/dev/null || echo "<id-of-$1>"; }
+
+identity occiptera-cv-infrastructure
+grant Contributor "$GROUP_ID"
+grant "User Access Administrator" "$GROUP_ID"
+echo "occiptera-cv-infrastructure AZURE_CLIENT_ID=$CLIENT"
+
+deploy_to() {
+  local repo="$1" resource="$2" type="$3"
+  identity "$repo"
+  grant Contributor "$(resource_id "$resource" "$type")"
+  grant AcrPush "$REGISTRY_ID"
+  echo "$repo AZURE_CLIENT_ID=$CLIENT"
+}
+
+deploy_to occiptera-cv-api "${BASE}-api" Microsoft.App/containerApps
+deploy_to occiptera-cv-media-worker "${BASE}-media" Microsoft.App/jobs
+deploy_to occiptera-cv-tracking-worker "${BASE}-tracking" Microsoft.App/jobs
+deploy_to occiptera-cv-training-worker "${BASE}-training" Microsoft.App/jobs
+
+identity occiptera-cv-ui
+grant Contributor "$(resource_id "${BASE}-spa" Microsoft.Web/staticSites)"
+echo "occiptera-cv-ui AZURE_CLIENT_ID=$CLIENT"
+
+echo "Set AZURE_CLIENT_ID (per repository, from the lines above), AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP,"
+echo "ACR_NAME and SWA_NAME as variables of the '${ENVIRONMENT}' environment in each repository (scripts/set-environment-variables.sh)."

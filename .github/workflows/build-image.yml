@@ -1,0 +1,107 @@
+name: Build, scan and push an image (reusable)
+
+# Builds an image the way it is shipped, scans it, and pushes it to the registry when asked to.
+#   uses: OccipTera/occiptera-cv-infrastructure/.github/workflows/build-image.yml@v1
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+        description: Image name in the registry, for example cvf-api.
+      dockerfile:
+        type: string
+        default: Dockerfile
+      context:
+        type: string
+        default: .
+      layer-cache:
+        type: boolean
+        default: true
+        description: Turn off for the PyTorch images; their layers overflow the repository cache.
+      free-disk:
+        type: boolean
+        default: false
+        description: Remove unused toolchains from the runner first (the PyTorch images fill its disk).
+      push:
+        type: boolean
+        default: false
+      environment:
+        type: string
+        default: ""
+        description: GitHub environment holding the Azure variables (needed to push).
+    secrets:
+      core_token:
+        required: false
+        description: A token that can read occiptera-cv-core, passed to the build as the BuildKit secret core_token.
+    outputs:
+      image:
+        description: The pushed image reference (empty when nothing was pushed).
+        value: ${{ jobs.build.outputs.image }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space on the runner
+        if: ${{ inputs.free-disk }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ${{ inputs.name }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          load: true
+          tags: ${{ inputs.name }}:ci
+          secrets: |
+            core_token=${{ secrets.core_token }}
+          cache-from: ${{ inputs.layer-cache && format('type=gha,scope={0}', inputs.name) || '' }}
+          cache-to: ${{ inputs.layer-cache && format('type=gha,mode=max,scope={0}', inputs.name) || '' }}
+      - name: Scan for vulnerabilities (high and above, fixes available)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ inputs.name }}:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: json
+          output: trivy.json
+          exit-code: "0"
+      - name: Report, and fail on critical vulnerabilities that have a fix
+        run: |
+          echo "High and critical findings with a fix (severity, id, package, installed, fixed, where):"
+          jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, .FixedVersion, $t] | @tsv' trivy.json | sort | column -t -s "$(printf '\t')"
+          critical=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' trivy.json)
+          echo "Critical with a fix: $critical"
+          [ "$critical" -eq 0 ]
+      - name: Image size
+        run: docker image ls ${{ inputs.name }}:ci --format '{{.Repository}} {{.Size}}'
+      - uses: azure/login@v2
+        if: ${{ inputs.push }}
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Push to the registry
+        id: push
+        if: ${{ inputs.push }}
+        env:
+          REGISTRY: ${{ vars.ACR_NAME }}
+          NAME: ${{ inputs.name }}
+        run: |
+          az acr login --name "$REGISTRY"
+          ref="${REGISTRY}.azurecr.io/${NAME}:${GITHUB_SHA}"
+          docker tag "${NAME}:ci" "$ref"
+          docker push "$ref"
+          echo "image=${ref}" >> "$GITHUB_OUTPUT"
+          echo "Pushed ${ref}" >> "$GITHUB_STEP_SUMMARY"

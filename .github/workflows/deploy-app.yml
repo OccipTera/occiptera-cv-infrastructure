@@ -1,0 +1,47 @@
+name: Point a Container App or Job at a new image (reusable)
+
+# Changes only the image of one existing resource. The infrastructure pipeline owns everything else about it.
+#   uses: OccipTera/occiptera-cv-infrastructure/.github/workflows/deploy-app.yml@v1
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      kind:
+        type: string
+        required: true
+        description: "app (a Container App) or job (a Container Apps Job)."
+      resource:
+        type: string
+        required: true
+        description: Name of the Container App or Job.
+      image:
+        type: string
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Set the image
+        env:
+          KIND: ${{ inputs.kind }}
+          RESOURCE: ${{ inputs.resource }}
+          IMAGE: ${{ inputs.image }}
+          GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+        run: |
+          case "$KIND" in
+            app) az containerapp update --name "$RESOURCE" --resource-group "$GROUP" --image "$IMAGE" ;;
+            job) az containerapp job update --name "$RESOURCE" --resource-group "$GROUP" --image "$IMAGE" ;;
+            *) echo "kind must be app or job, not $KIND"; exit 1 ;;
+          esac

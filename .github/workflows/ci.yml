@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [development, main]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The templates compile
+        run: az bicep build --file main.bicep --stdout > /dev/null
+      - name: The parameter files compile
+        run: |
+          for env in dev prod; do
+            az bicep build-params --file "parameters/${env}.bicepparam" --stdout > /dev/null
+          done
+      - name: Entra script is readable (dry run)
+        run: python entra/entra_setup.py --name ci --spa-redirect https://app.example.com/ --dry-run > /dev/null
+      - name: Checks on the workflows and the templates
+        run: |
+          pip install pytest pyyaml
+          python -m pytest -q tests
+
+  api-contract:
+    # The variables these templates give the API must be ones the API reads. The test lives with the API; it runs here
+    # against this checkout, and in the API's own pipeline against the API's.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: infra
+      - uses: actions/checkout@v4
+        with:
+          repository: OccipTera/occiptera-cv-api
+          ref: development
+          token: ${{ secrets.CROSS_REPO_TOKEN }}
+          path: api
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - name: The settings the templates pass are ones the API reads
+        working-directory: api
+        env:
+          INFRA_DIR: ${{ github.workspace }}/infra
+        run: python -m pytest -q foundry_api/tests/test_infra_settings.py

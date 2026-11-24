@@ -1,0 +1,54 @@
+name: Python CI (reusable)
+
+# Called by the API, the three workers and the core package:
+#   uses: OccipTera/occiptera-cv-infrastructure/.github/workflows/python-ci.yml@v1
+# The commands come from the caller through the environment, never into the shell text directly.
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        type: string
+        default: "3.12"
+      install:
+        type: string
+        required: true
+        description: Shell command that installs the dependencies and the package under test.
+      lint:
+        type: string
+        default: ruff check --select E9,F63,F7,F82,F401,I .
+      test:
+        type: string
+        default: python -m pytest -q
+    secrets:
+      core_token:
+        required: false
+        description: A token that can read occiptera-cv-core (needed when requirements pin it from git).
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: pip
+      - name: Let pip read the private core repository
+        env:
+          CORE_TOKEN: ${{ secrets.core_token }}
+        run: |
+          if [ -n "$CORE_TOKEN" ]; then
+            git config --global url."https://x-access-token:${CORE_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+      - name: Install
+        env:
+          COMMAND: ${{ inputs.install }}
+        run: bash -euo pipefail -c "$COMMAND"
+      - name: Lint
+        env:
+          COMMAND: ${{ inputs.lint }}
+        run: bash -euo pipefail -c "$COMMAND"
+      - name: Tests
+        env:
+          COMMAND: ${{ inputs.test }}
+        run: bash -euo pipefail -c "$COMMAND"
