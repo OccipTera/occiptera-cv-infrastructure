@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-# The folder that holds entra/entra_setup.py: infra/ in the monorepo, the repository root in the split.
+# The repository root, which holds entra/entra_setup.py.
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("entra_setup", REPO / "entra" / "entra_setup.py")
 
 
 def _env_example() -> Path | None:
-    """The API's .env.example, when it is reachable: the monorepo's backend/.env.example or the API repository's."""
-    for candidate in (REPO / "backend" / ".env.example", REPO.parent / "backend" / ".env.example", REPO / ".env.example"):
+    """The API's .env.example, when it is reachable: the API repository's, next to this one in the workspace."""
+    for candidate in (REPO.parent / "occiptera-cv-api" / ".env.example", REPO / ".env.example"):
         if candidate.is_file():
             return candidate
     return None

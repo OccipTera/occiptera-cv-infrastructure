@@ -1,4 +1,4 @@
-// CV Foundry — infrastructure (plan 02): monitoring, identities, storage, Redis, Key Vault, registry, the Container Apps
+// CV Foundry — infrastructure: monitoring, identities, storage, Redis, Key Vault, registry, the Container Apps
 // environment, the API, the SPA, and the queue-driven worker Jobs (media on CPU, tracking and training on the T4 profile).
 // Compiled and linted clean (CI checks it on every change); not yet deployed: run a what-if first (infra/README.md).
 targetScope = 'resourceGroup'
@@ -117,7 +117,7 @@ module api 'modules/api-app.bicep' = {
       { name: 'CACHE_ENABLED', value: 'false' }
       { name: 'REALTIME_BACKEND', value: 'memory' }
     ], [
-      // Names must match what the API reads (backend/.env.example, docs/configuration.md).
+      // Names must match what the API reads (the API repository's .env.example and docs/configuration.md).
       { name: 'AZURE_TABLE_ACCOUNT_URL', value: storage.outputs.tableEndpoint }
       { name: 'AZURE_BLOB_ACCOUNT_URL', value: storage.outputs.blobEndpoint }
       { name: 'AZURE_QUEUE_ACCOUNT_URL', value: storage.outputs.queueEndpoint }

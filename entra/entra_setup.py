@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     values = run(graph, name=args.name, redirect_uris=args.redirects, tenant_id=tenant, worker_principal_id=args.worker_principal_id)
 
     print("\n--- settings ---")
-    print("API environment (backend/.env or the container app):")
+    print("API environment (the API's .env or the container app):")
     for key in ("AUTH_ISSUERS", "AUTH_CLIENT_ID", "AUTH_API_AUDIENCE"):
         print(f"  {key}={values[key]}")
     print("Workers (cloud):")
