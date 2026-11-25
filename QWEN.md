@@ -18,4 +18,4 @@ scripts that make the per-repository deployment identities.
 4. The variables the templates pass to the API must be ones the API reads.
 5. Storage stays keyless (managed identities); do not introduce account keys or secrets into the templates.
 6. Never put secrets or machine-specific paths in committed files. Commit messages never mention an AI tool
-   and carry no `Co-Authored-By` trailer. Do not push.
+   and carry no `Co-Authored-By` trailer. Do not push, and do not touch `development` or `main`; you work only on `qwen/lane-1`.
