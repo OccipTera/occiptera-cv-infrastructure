@@ -49,7 +49,7 @@ def test_the_deploy_pipeline_deploys_only_infrastructure():
 
 def test_the_deploy_pipeline_uses_short_lived_azure_credentials():
     text = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
-    assert "azure/login@v2" in text and "id-token: write" in text
+    assert re.search(r"azure/login@v\d+", text) and "id-token: write" in text  # any major version: Dependabot keeps it current
     assert "AZURE_CREDENTIALS" not in text and "client-secret" not in text
 
 
