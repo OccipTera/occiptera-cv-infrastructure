@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: The templates compile
@@ -45,7 +45,7 @@ jobs:
           ref: development
           token: ${{ secrets.CROSS_REPO_TOKEN }}
           path: api
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Let pip read the private core repository
