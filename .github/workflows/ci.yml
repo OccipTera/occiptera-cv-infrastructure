@@ -48,7 +48,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest
+      - name: Let pip read the private core repository
+        env:
+          CORE_TOKEN: ${{ secrets.CROSS_REPO_TOKEN }}
+        run: git config --global url."https://x-access-token:${CORE_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - name: Install the API with its test dependencies
+        run: pip install -r api/requirements_dev.txt
       - name: The settings the templates pass are ones the API reads
         working-directory: api
         env:
