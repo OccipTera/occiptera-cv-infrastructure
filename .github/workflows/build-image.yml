@@ -86,7 +86,7 @@ jobs:
           [ "$critical" -eq 0 ]
       - name: Image size
         run: docker image ls ${{ inputs.name }}:ci --format '{{.Repository}} {{.Size}}'
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         if: ${{ inputs.push }}
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
