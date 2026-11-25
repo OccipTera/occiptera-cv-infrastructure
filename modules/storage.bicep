@@ -1,9 +1,9 @@
-// Storage account: Tables (state), Blob (media/datasets/artifacts/logs), Queues (plan 03).
+// Storage account: Tables (state), Blob (media/datasets/artifacts/logs), Queues.
 param name string
 param location string
 @allowed(['Standard_LRS', 'Standard_ZRS'])
 param skuName string = 'Standard_LRS'
-@description('Origins allowed for direct browser uploads/previews (plan 07).')
+@description('Origins allowed for direct browser uploads/previews.')
 param corsOrigins array = []
 param apiPrincipalId string
 param workerPrincipalId string
@@ -16,7 +16,7 @@ var containerNames = [
   // Browsers upload here (single-blob upload links); verified files are copied
   // to source-videos. Abandoned uploads are removed by the lifecycle rule below.
   'uploads-staging'
-  // Run requests and idempotency records (plan 03).
+  // Run requests and idempotency records.
   'job-requests'
 ]
 
@@ -80,7 +80,7 @@ resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2
   }
 ]
 
-// Clean-up rules (plan 07): an upload that was never finished, a staging copy
+// Clean-up rules: an upload that was never finished, a staging copy
 // that was never removed, and old run requests do not pile up. Unfinished block
 // uploads that are never committed are dropped by the service after a week.
 resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
@@ -153,7 +153,7 @@ var roleBlobDelegator = 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a'
 var roleQueueReader = '19e7f393-937e-4f77-808e-94535e297925'
 
 var apiRoles = [roleTableContributor, roleBlobContributor, roleQueueContributor, roleBlobDelegator]
-// Plan 03 keeps workers off Tables (they use the worker API). Blob contributor
+// Workers stay off Tables (they use the worker API). Blob contributor
 // is the interim grant until per-job SAS replaces it.
 var workerRoles = [roleQueueProcessor, roleQueueReader, roleBlobContributor]
 
