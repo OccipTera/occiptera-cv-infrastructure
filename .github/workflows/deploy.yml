@@ -61,10 +61,14 @@ jobs:
       - name: Compile the templates
         run: az bicep build --file main.bicep --stdout > /dev/null
       - name: What would change
+        env:
+          RUN_TOKEN_SIGNING_KEY: ${{ secrets.RUN_TOKEN_SIGNING_KEY }}
         run: |
           az deployment group what-if --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --template-file main.bicep --parameters "parameters/${ENVIRONMENT}.bicepparam"
       - name: Deploy
+        env:
+          RUN_TOKEN_SIGNING_KEY: ${{ secrets.RUN_TOKEN_SIGNING_KEY }}
         run: |
           az deployment group create --name "infra-${{ github.run_number }}" --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --template-file main.bicep --parameters "parameters/${ENVIRONMENT}.bicepparam"

@@ -19,3 +19,7 @@ param authApiAudience = 'api://<API_APPLICATION_ID>'
 // A monthly cost budget with e-mail warnings (0 = none). GPU time is the cost to watch.
 param budgetAmount = 0
 param budgetContacts = []
+// Run work on users' own machines. Off until the connector exists; then set true and add the GitHub secret RUN_TOKEN_SIGNING_KEY
+// (at least 32 random bytes, for example: openssl rand -base64 48).
+param enableMachines = false
+param runTokenSigningKey = readEnvironmentVariable('RUN_TOKEN_SIGNING_KEY', '')
