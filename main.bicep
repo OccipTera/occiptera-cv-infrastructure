@@ -13,6 +13,11 @@ param storageSku string = 'Standard_LRS'
 param enableGpuProfile bool = true
 @description('Azure Cache for Redis for the cache and the live streams. Off: the API keeps its streams in memory (one replica, lost on restart) and has no cache.')
 param enableRedis bool = true
+@description('Let users run work on their own machines (the connector API, run tokens, the private bundle container). Off by default.')
+param enableMachines bool = false
+@secure()
+@description('Signs run tokens when enableMachines is on: at least 32 random bytes, passed in by the deployment pipeline (RUN_TOKEN_SIGNING_KEY).')
+param runTokenSigningKey string = ''
 @description('Worker images (the API image is apiImage). Placeholders until CI pushes them.')
 param mediaImage string
 param trackingImage string
@@ -64,6 +69,8 @@ module keyvault 'modules/keyvault.bicep' = {
     readerPrincipalIds: [identities.outputs.apiPrincipalId, identities.outputs.workerPrincipalId]
     redisPrimaryKey: redis.?outputs.primaryKey ?? ''
     enableRedis: enableRedis
+    enableMachines: enableMachines
+    runTokenSigningKey: runTokenSigningKey
   }
 }
 
@@ -104,9 +111,11 @@ module api 'modules/api-app.bicep' = {
     registryServer: acr.outputs.loginServer
     // Without Redis the in-memory streams only work inside one process, so there is exactly one API replica.
     maxReplicas: enableRedis ? 3 : 1
-    secrets: enableRedis ? [
+    secrets: concat(enableRedis ? [
       { name: 'redis-key', keyVaultUrl: keyvault.outputs.redisKeySecretUri, identity: identities.outputs.apiId }
-    ] : []
+    ] : [], enableMachines ? [
+      { name: 'run-token-key', keyVaultUrl: keyvault.outputs.runTokenKeySecretUri, identity: identities.outputs.apiId }
+    ] : [])
     env: concat(enableRedis ? [
       { name: 'CACHE_ENABLED', value: 'true' }
       { name: 'REDIS_HOST', value: redis!.outputs.hostName }
@@ -130,7 +139,13 @@ module api 'modules/api-app.bicep' = {
       { name: 'AUTH_REQUIRE_PRODUCTION', value: 'true' }
       { name: 'API_DOCS_ENABLED', value: 'false' }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }
-    ])
+    ], enableMachines ? [
+      // Machines: the connector API, run tokens signed with the Key Vault secret, and the address a connector and its
+      // workers reach this API on (the app's default domain: the module cannot read its own output).
+      { name: 'COMPUTE_MACHINES_ENABLED', value: 'true' }
+      { name: 'RUN_TOKEN_SIGNING_KEY', secretRef: 'run-token-key' }
+      { name: 'API_PUBLIC_URL', value: 'https://${base}-api.${acaEnv.outputs.defaultDomain}' }
+    ] : [])
   }
 }
 

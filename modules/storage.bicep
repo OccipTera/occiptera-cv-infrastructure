@@ -18,6 +18,9 @@ var containerNames = [
   'uploads-staging'
   // Run requests and idempotency records.
   'job-requests'
+  // The signed runtime bundles a user's connector downloads. Private like every container here (no public access, no account
+  // keys): a connector reads them only through short-lived links the API signs for a paired, active machine.
+  'compute-bundles'
 ]
 
 @description('Days before an unfinished or leftover upload in uploads-staging is deleted.')

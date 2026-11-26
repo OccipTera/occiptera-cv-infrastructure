@@ -7,6 +7,11 @@ param readerPrincipalIds array
 param redisPrimaryKey string = ''
 @description('False when there is no Redis: no secret is stored.')
 param enableRedis bool = true
+@description('True when users may run work on their own machines: the key that signs run tokens is stored.')
+param enableMachines bool = false
+@secure()
+@description('Signs the run tokens a worker on a user machine presents to the API (at least 32 random bytes). Supplied by the deployment pipeline, never by a file.')
+param runTokenSigningKey string = ''
 
 resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: name
@@ -43,6 +48,15 @@ resource redisKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (enableRed
   }
 }
 
+resource runTokenKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (enableMachines) {
+  parent: vault
+  name: 'run-token-signing-key'
+  properties: {
+    value: runTokenSigningKey
+  }
+}
+
+output runTokenKeySecretUri string = runTokenKey.?properties.secretUri ?? ''
 output redisKeySecretUri string = redisKey.?properties.secretUri ?? ''
 output vaultUri string = vault.properties.vaultUri
 output vaultName string = vault.name
