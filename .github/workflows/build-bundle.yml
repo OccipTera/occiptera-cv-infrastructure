@@ -1,0 +1,177 @@
+name: Build a runtime bundle (reusable)
+
+# Builds the signed runtime bundle of one role, for Windows and Linux, the way design 10 describes (docs/design/local-compute/10-bundle-format.md in the
+# workspace): a shared PyTorch base layer, the role's locked wheels, our own code compiled and encrypted, and a signed manifest.
+#   uses: OccipTera/occiptera-cv-infrastructure/.github/workflows/build-bundle.yml@v1
+#
+# The pure steps (archive, encrypt, manifest, sign) are scripts/bundle/ and have unit tests. The steps that download an interpreter, install PyTorch and compile
+# run only here, so the first runs of this workflow are the first time they run at all: expect to adjust it.
+#
+# For now the result is kept as a workflow artifact (publish: false). Publishing needs an identity with write access to the private bundle container
+# (Storage Blob Data Contributor on `compute-bundles`); when that exists, set `publish: true` and give the caller's environment the AZURE_* variables.
+on:
+  workflow_call:
+    inputs:
+      config:
+        type: string
+        default: bundle.yaml
+        description: The role's bundle.yaml in the calling repository.
+      version:
+        type: string
+        required: true
+        description: The bundle version (dotted numbers), for example 1.0.0.
+      platforms:
+        type: string
+        default: '["win-x64","linux-x64"]'
+        description: JSON list of platforms to build.
+      environment:
+        type: string
+        default: release
+        description: The GitHub environment that holds the BUNDLE_SIGNING_KEY secret.
+      publish:
+        type: boolean
+        default: false
+        description: Upload to the private bundle container (needs the publisher identity).
+    secrets:
+      BUNDLE_SIGNING_KEY:
+        required: true
+      BUNDLE_CODE_KEY_MASTER:
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  # python-build-standalone: the install_only CPython builds honour PYTHONPATH (the Windows embeddable zip does not).
+  PBS_RELEASE: "20260101"
+  PBS_PYTHON: "3.12"
+
+jobs:
+  build:
+    name: bundle (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platforms) }}
+    runs-on: ${{ matrix.platform == 'win-x64' && 'windows-latest' || 'ubuntu-latest' }}
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: The role's repository
+        uses: actions/checkout@v7
+        with:
+          path: role
+      - name: The shared builder
+        uses: actions/checkout@v7
+        with:
+          repository: OccipTera/occiptera-cv-infrastructure
+          ref: v1
+          path: builder
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: The builder's own dependencies
+        run: pip install pyyaml cryptography
+
+      - name: Read the role's bundle.yaml
+        id: cfg
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import sys
+          sys.path.insert(0, "builder")
+          from pathlib import Path
+          from scripts.bundle.assemble import load_config
+          c = load_config(Path("role") / "${{ inputs.config }}")
+          print(f"role={c.role}")
+          print(f"torch={c.torch_version}")
+          print(f"vision={c.torchvision_version}")
+          print(f"cuda={c.cuda}")
+          print(f"lock={c.lock_file}")
+          print(f"packages={' '.join(c.code_packages)}")
+          PY
+
+      - name: The base layer, the interpreter and PyTorch from the CUDA wheel index
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/base
+          if [ "${{ matrix.platform }}" = "win-x64" ]; then triple="x86_64-pc-windows-msvc"; else triple="x86_64-unknown-linux-gnu"; fi
+          cuda_tag="cu$(echo '${{ steps.cfg.outputs.cuda }}' | tr -d .)"
+          url="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PBS_PYTHON}-${PBS_RELEASE}-${triple}-install_only.tar.gz"
+          curl -fsSL "$url" -o python.tar.gz
+          tar -xzf python.tar.gz -C build/base      # unpacks to build/base/python
+          if [ "${{ matrix.platform }}" = "win-x64" ]; then py="build/base/python/python.exe"; else py="build/base/python/bin/python3"; fi
+          "$py" -m pip install --no-cache-dir "torch==${{ steps.cfg.outputs.torch }}" "torchvision==${{ steps.cfg.outputs.vision }}" \
+            --index-url "https://download.pytorch.org/whl/${cuda_tag}"
+          echo "PY=$py" >> "$GITHUB_ENV"
+
+      - name: The role layer, the locked wheels and the extra files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/role/site-packages build/role/data
+          # Everything the role's lock file lists except PyTorch itself (it is in the base layer): the lock pins versions and hashes.
+          grep -viE '^(torch|torchvision)(==|\s|$)' "role/${{ steps.cfg.outputs.lock }}" > build/role-lock.txt
+          "$PY" -m pip install --no-cache-dir --no-deps --target build/role/site-packages -r build/role-lock.txt
+          python - <<'PY'
+          import shutil, sys
+          from pathlib import Path
+          sys.path.insert(0, "builder")
+          from scripts.bundle.assemble import load_config
+          c = load_config(Path("role") / "${{ inputs.config }}")
+          for extra in c.extra_files:
+              target = Path("build/role") / extra["to"]
+              target.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(Path("role") / extra["from"], target)
+          PY
+
+      - name: Our own code, compiled to native modules (no .py source is shipped)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/code build/nuitka
+          "$PY" -m pip install --no-cache-dir nuitka ordered-set zstandard
+          # The role's package and the shared core, from the repository and the pinned core release.
+          "$PY" -m pip install --no-cache-dir --no-deps --target build/src "role/"
+          for pkg in ${{ steps.cfg.outputs.packages }}; do
+            PYTHONPATH=build/src:build/role/site-packages "$PY" -m nuitka --module "build/src/${pkg}" --include-package="${pkg}" \
+              --output-dir=build/nuitka --remove-output --assume-yes-for-downloads --quiet
+          done
+          # Only the compiled modules go into the code layer.
+          find build/nuitka -maxdepth 1 \( -name '*.pyd' -o -name '*.so' \) -exec cp {} build/code/ \;
+          test -n "$(ls -A build/code)" || { echo "nothing was compiled"; exit 1; }
+          if find build/code -name '*.py' | grep -q .; then echo "a .py source is in the code layer"; exit 1; fi
+
+      - name: What the build knows about itself (CUDA architectures, the workloads the role carries)
+        id: facts
+        shell: bash
+        run: |
+          set -euo pipefail
+          caps=$("$PY" -c "import torch; print(','.join(sorted({a.split('_')[1][:-1] + '.' + a.split('_')[1][-1] for a in torch.cuda.get_arch_list() if a.startswith('sm_')})))")
+          kinds=$(PYTHONPATH=build/src:build/role/site-packages "$PY" -c "from $(echo '${{ steps.cfg.outputs.packages }}' | cut -d' ' -f1).main import load_handlers; print(','.join(sorted(k.value for k in load_handlers())))")
+          echo "caps=$caps" >> "$GITHUB_OUTPUT"
+          echo "kinds=$kinds" >> "$GITHUB_OUTPUT"
+
+      - name: Assemble, encrypt the code layer, write and sign the manifest
+        shell: bash
+        env:
+          BUNDLE_SIGNING_KEY: ${{ secrets.BUNDLE_SIGNING_KEY }}
+          # The code layer's key is derived per role and version from this, so both platform builds of a version get the same key.
+          BUNDLE_CODE_KEY_MASTER: ${{ secrets.BUNDLE_CODE_KEY_MASTER }}
+          PYTHONPATH: builder
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          python -m scripts.bundle.assemble --config "role/${{ inputs.config }}" --version "${{ inputs.version }}" --platform "${{ matrix.platform }}" \
+            --base-dir build/base --role-dir build/role --code-dir build/code --out out \
+            --capabilities "${{ steps.facts.outputs.caps }}" --kinds "${{ steps.facts.outputs.kinds }}" --mtime "$(date -u +%s)" \
+            | tee out/release.json
+
+      - name: Keep the result (the manifest, its signature, the layers and the key), until publishing is switched on
+        uses: actions/upload-artifact@v5
+        with:
+          name: bundle-${{ steps.cfg.outputs.role }}-${{ inputs.version }}-${{ matrix.platform }}
+          path: out
+          retention-days: 7
+          if-no-files-found: error

@@ -7,7 +7,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-REUSABLE = ("python-ci.yml", "build-image.yml", "deploy-app.yml")
+REUSABLE = ("python-ci.yml", "build-image.yml", "deploy-app.yml", "build-bundle.yml")
 IMAGE_VARIABLES = {"API_IMAGE", "MEDIA_IMAGE", "TRACKING_IMAGE", "TRAINING_IMAGE"}
 
 

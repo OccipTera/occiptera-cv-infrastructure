@@ -28,7 +28,7 @@ jobs:
         run: python entra/entra_setup.py --name ci --spa-redirect https://app.example.com/ --dry-run > /dev/null
       - name: Checks on the workflows and the templates
         run: |
-          pip install pytest pyyaml
+          pip install pytest pyyaml cryptography
           python -m pytest -q tests
 
   api-contract:
