@@ -7,8 +7,9 @@ name: Build a runtime bundle (reusable)
 # The pure steps (archive, encrypt, manifest, sign) are scripts/bundle/ and have unit tests. The steps that download an interpreter, install PyTorch and compile
 # run only here, so the first runs of this workflow are the first time they run at all: expect to adjust it.
 #
-# For now the result is kept as a workflow artifact (publish: false). Publishing needs an identity with write access to the private bundle container
-# (Storage Blob Data Contributor on `compute-bundles`); when that exists, set `publish: true` and give the caller's environment the AZURE_* variables.
+# The result is always kept as a workflow artifact. With `publish: true` it is also uploaded to the private bundle container, signed in as the identity of
+# the caller's environment (its AZURE_* variables and STORAGE_ACCOUNT), which needs Storage Blob Data Contributor on `compute-bundles`. Nothing already
+# stored is ever overwritten: a layer or a key that exists is skipped, and a manifest that exists fails the run (a published version is not re-made).
 on:
   workflow_call:
     inputs:
@@ -168,10 +169,45 @@ jobs:
             --capabilities "${{ steps.facts.outputs.caps }}" --kinds "${{ steps.facts.outputs.kinds }}" --mtime "$(date -u +%s)" \
             | tee out/release.json
 
-      - name: Keep the result (the manifest, its signature, the layers and the key), until publishing is switched on
+      - name: Keep the result (the manifest, its signature, the layers and the key)
         uses: actions/upload-artifact@v5
         with:
           name: bundle-${{ steps.cfg.outputs.role }}-${{ inputs.version }}-${{ matrix.platform }}
           path: out
           retention-days: 7
           if-no-files-found: error
+
+      - uses: azure/login@v3
+        if: ${{ inputs.publish }}
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Publish to the private bundle container
+        if: ${{ inputs.publish }}
+        shell: bash
+        env:
+          ACCOUNT: ${{ vars.STORAGE_ACCOUNT }}
+          CONTAINER: compute-bundles
+        run: |
+          set -euo pipefail
+          test -n "$ACCOUNT" || { echo "STORAGE_ACCOUNT is not set in the environment"; exit 1; }
+          cd out
+          # The layout of `out` is the layout of the container (design 10 section 1). Layers first, the manifest last: a connector that
+          # sees a manifest finds every layer it lists.
+          upload() { az storage blob upload --auth-mode login --account-name "$ACCOUNT" --container-name "$CONTAINER" --name "$1" --file "$1" --overwrite false --only-show-errors --output none; }
+          exists() { [ "$(az storage blob exists --auth-mode login --account-name "$ACCOUNT" --container-name "$CONTAINER" --name "$1" --query exists --output tsv)" = "true" ]; }
+          manifest=$(find . -name manifest.json -not -path './layers/*' | head -n 1 | sed 's|^\./||')
+          test -n "$manifest" || { echo "no manifest in the result"; exit 1; }
+          sig="${manifest%manifest.json}manifest.sig"
+          if exists "$manifest"; then echo "$manifest is already published; a published version is not re-made"; exit 1; fi
+          for f in $(find layers -type f | sort); do
+            if exists "$f"; then echo "layer $f is already stored"; else upload "$f"; fi
+          done
+          key=$(find . -name code.key | head -n 1 | sed 's|^\./||')
+          # Both platform builds of a version write the same key at the same moment: whoever is second finds it stored.
+          if exists "$key"; then echo "$key is already stored"; else upload "$key" || exists "$key"; fi
+          upload "$sig"
+          upload "$manifest"
+          echo "published $manifest"
