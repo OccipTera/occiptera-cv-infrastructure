@@ -1,0 +1,138 @@
+name: Build and publish a bundle
+
+# Builds one role's runtime bundle on a Windows runner with the same script a person runs on their own machine (scripts/bundle/build_local.py),
+# signs it with the environment's release key and uploads it to that environment's private bundle container.
+# It is started by hand: a published version is never re-made, so each run needs a new version number.
+#
+# The build downloads PyTorch (several GB), compiles our code with Nuitka and needs about 15 GB of disk. It does not need a GPU. The first run on a
+# hosted runner is the first time this runs there at all: expect to adjust it (the disk and the compiler are the likely places).
+#
+# After it succeeds, the job summary shows the line for the API's foundry_api/compute/bundles.yaml. That line goes into a pull request in the API repository.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The bundle version (dotted numbers, new for every run), for example 0.1.0
+        type: string
+        required: true
+      role_repo:
+        description: The worker repository that holds bundle.yaml
+        type: string
+        default: occiptera-cv-tracking-worker
+      role_ref:
+        description: Branch or tag of the worker repository
+        type: string
+        default: development
+      core_ref:
+        description: Tag or branch of occiptera-cv-core
+        type: string
+        default: v0.6.2
+      publish:
+        description: Upload to the private bundle container (off = build and check only)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-bundle
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    environment: dev
+    env:
+      OUT: C:\b
+    steps:
+      - name: This repository (the builder)
+        uses: actions/checkout@v7
+        with:
+          path: builder
+
+      - name: The worker repository
+        uses: actions/checkout@v7
+        with:
+          repository: OccipTera/${{ inputs.role_repo }}
+          ref: ${{ inputs.role_ref }}
+          token: ${{ secrets.CROSS_REPO_TOKEN }}
+          path: role
+
+      - name: The shared core
+        uses: actions/checkout@v7
+        with:
+          repository: OccipTera/occiptera-cv-core
+          ref: ${{ inputs.core_ref }}
+          token: ${{ secrets.CROSS_REPO_TOKEN }}
+          path: core
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: The builder's own dependencies
+        shell: pwsh
+        run: pip install pyyaml cryptography azure-identity azure-storage-blob
+
+      - name: Free disk space
+        shell: pwsh
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+
+      - name: The release key files (deleted at the end of the job)
+        shell: pwsh
+        env:
+          BUNDLE_SIGNING_KEY: ${{ secrets.BUNDLE_SIGNING_KEY }}
+          BUNDLE_CODE_KEY_MASTER: ${{ secrets.BUNDLE_CODE_KEY_MASTER }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "keys"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          [IO.File]::WriteAllText((Join-Path $dir "signing.pem"), $env:BUNDLE_SIGNING_KEY)
+          [IO.File]::WriteAllText((Join-Path $dir "master.txt"), $env:BUNDLE_CODE_KEY_MASTER)
+
+      - name: Build the bundle
+        id: build
+        shell: pwsh
+        working-directory: builder
+        run: |
+          $keys = Join-Path $env:RUNNER_TEMP "keys"
+          python -m scripts.bundle.build_local `
+            --role-repo "${{ github.workspace }}\role" --core-repo "${{ github.workspace }}\core" `
+            --version "${{ inputs.version }}" --out $env:OUT `
+            --signing-key-file (Join-Path $keys "signing.pem") --code-key-master-file (Join-Path $keys "master.txt") 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\build.log"
+          if ($LASTEXITCODE -ne 0) { throw "the build failed" }
+
+      - name: The public half of the release key (the bundle must verify against it)
+        id: public
+        shell: pwsh
+        run: |
+          $pem = Join-Path $env:RUNNER_TEMP "keys\signing.pem"
+          $spki = python -c "import base64,sys; from cryptography.hazmat.primitives import serialization as s; k=s.load_pem_private_key(open(sys.argv[1],'rb').read(), None); print(base64.b64encode(k.public_key().public_bytes(s.Encoding.DER, s.PublicFormat.SubjectPublicKeyInfo)).decode())" $pem
+          "key=$spki" >> $env:GITHUB_OUTPUT
+          "The release public key: $spki" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Remove the key files
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP "keys") -ErrorAction SilentlyContinue
+
+      - uses: azure/login@v3
+        if: ${{ inputs.publish }}
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Upload to the private bundle container
+        if: ${{ inputs.publish }}
+        shell: pwsh
+        working-directory: builder
+        run: |
+          python -m scripts.bundle.publish_hosted --bundle-dir "$env:OUT\bundle" --role tracking --version "${{ inputs.version }}" --platform win-x64 `
+            --account "${{ vars.STORAGE_ACCOUNT }}" --public-key "${{ steps.public.outputs.key }}" 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\publish.log"
+          if ($LASTEXITCODE -ne 0) { throw "the upload failed" }
+          $line = (Get-Content "$env:RUNNER_TEMP\publish.log" | Select-String "manifestSha256" | Select-Object -Last 1).Line.Trim()
+          Add-Content $env:GITHUB_STEP_SUMMARY "### The line for foundry_api/compute/bundles.yaml"
+          Add-Content $env:GITHUB_STEP_SUMMARY $line
