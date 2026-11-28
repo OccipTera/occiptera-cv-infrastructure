@@ -26,6 +26,8 @@ param trainingImage string
 param authIssuers array
 param authClientId string
 param authApiAudience string
+@description('An App Configuration store (Free tier) holding the settings of this environment under the label envName, for local runs. One Free store per subscription: on in dev only.')
+param enableAppConfiguration bool = false
 @description('Monthly cost budget for this resource group, in the subscription currency. 0 creates none.')
 param budgetAmount int = 0
 @description('Who is e-mailed at 80 % and 100 % of the budget (and when 100 % is forecast).')
@@ -225,6 +227,82 @@ module trainingJob 'modules/worker-job.bicep' = if (enableGpuProfile) {
   }
 }
 
+// The environment's settings, one set per service under the service's label (the label in that service's appsettings.json): api,
+// media-worker, tracking-worker, training-worker. The service reads its label and the unlabelled keys, and they override its file.
+// Keep each set in step with that file: a setting the file defaults for a bare machine (Azurite, no sign-in) and this environment
+// changes must be here, and an empty value clears a file default (the emulator connection strings). The containers do not read the
+// store yet; their env stays the source until it is switched over.
+// Not in the store: process settings (WORKER_MODE, WORKER_QUEUES, ...), the identity's AZURE_CLIENT_ID, and
+// APPLICATIONINSIGHTS_CONNECTION_STRING (platform).
+var appConfigApi = union({
+  AZURE_TABLE_ACCOUNT_URL: storage.outputs.tableEndpoint
+  AZURE_BLOB_ACCOUNT_URL: storage.outputs.blobEndpoint
+  AZURE_QUEUE_ACCOUNT_URL: storage.outputs.queueEndpoint
+  AZURE_TABLE_AUTH_MODE: 'managed_identity'
+  AZURE_BLOB_AUTH_MODE: 'managed_identity'
+  AZURE_STORAGE_CONNECTION_STRING: ''
+  AZURE_BLOB_CONNECTION_STRING: ''
+  AZURE_QUEUE_CONNECTION_STRING: ''
+  BLOB_PUBLIC_ACCOUNT_URL: storage.outputs.blobEndpoint
+  REALTIME_ENABLED: 'true'
+  CORS_ORIGINS: join(corsOrigins, ',')
+  AUTH_MODE: 'oidc'
+  AUTH_ISSUERS: join(authIssuers, ',')
+  AUTH_CLIENT_ID: authClientId
+  AUTH_API_AUDIENCE: authApiAudience
+  AUTH_REQUIRE_PRODUCTION: 'true'
+  API_DOCS_ENABLED: 'false'
+}, enableRedis ? {
+  CACHE_ENABLED: 'true'
+  REALTIME_BACKEND: 'redis'
+  REDIS_HOST: redis!.outputs.hostName
+  REDIS_PORT: string(redis!.outputs.sslPort)
+  REDIS_SSL: 'true'
+} : {
+  CACHE_ENABLED: 'false'
+  REALTIME_BACKEND: 'memory'
+}, enableMachines ? {
+  COMPUTE_MACHINES_ENABLED: 'true'
+  API_PUBLIC_URL: 'https://${base}-api.${acaEnv.outputs.defaultDomain}'
+} : {})
+
+// What every worker needs: its queue and blob accounts, the emulator defaults cleared, and the API it reports to.
+var appConfigWorker = {
+  AZURE_QUEUE_ACCOUNT_URL: storage.outputs.queueEndpoint
+  AZURE_BLOB_ACCOUNT_URL: storage.outputs.blobEndpoint
+  AZURE_BLOB_AUTH_MODE: 'managed_identity'
+  AZURE_BLOB_CONNECTION_STRING: ''
+  AZURE_QUEUE_CONNECTION_STRING: ''
+  WORKER_API_URL: workerApiUrl
+  WORKER_API_SCOPE: workerApiScope
+}
+
+var appConfigValues = {
+  api: appConfigApi
+  'media-worker': appConfigWorker
+  'tracking-worker': appConfigWorker
+  'training-worker': appConfigWorker
+}
+
+var appConfigSecretUris = {
+  api: union(enableRedis ? {
+    REDIS_PASSWORD: keyvault.outputs.redisKeySecretUri
+  } : {}, enableMachines ? {
+    RUN_TOKEN_SIGNING_KEY: keyvault.outputs.runTokenKeySecretUri
+  } : {})
+}
+
+module appconfig 'modules/appconfig.bicep' = if (enableAppConfiguration) {
+  name: 'appconfig'
+  params: {
+    name: '${base}-appcs-${take(unique, 6)}'
+    location: location
+    readerPrincipalIds: [identities.outputs.apiPrincipalId, identities.outputs.workerPrincipalId]
+    valuesByLabel: appConfigValues
+    secretUrisByLabel: appConfigSecretUris
+  }
+}
+
 module budget 'modules/budget.bicep' = if (budgetAmount > 0 && !empty(budgetContacts)) {
   name: 'budget'
   params: {
@@ -239,3 +317,4 @@ output apiUrl string = 'https://${api.outputs.fqdn}'
 output spaHostname string = swa.outputs.defaultHostname
 output registryLoginServer string = acr.outputs.loginServer
 output storageAccount string = storage.outputs.accountName
+output appConfigEndpoint string = enableAppConfiguration ? appconfig!.outputs.endpoint : ''

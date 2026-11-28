@@ -9,7 +9,7 @@ pipelines every other repository reuses, and the scripts that make the deploymen
 | `entra/entra_setup.py` | Creates the Entra app registrations sign-in needs (API app with scope `access_as_user` and app role `Worker`, SPA app); `--dry-run` prints every request and sends nothing |
 | `.github/workflows/python-ci.yml`, `build-image.yml`, `deploy-app.yml` | Reusable workflows the other repositories call as `OccipTera/occiptera-cv-infrastructure/.github/workflows/<file>@v1` |
 | `scripts/setup-deploy-identities.sh` | One deployment identity per repository per environment (federated credential, no secret), each allowed to touch only what that repository deploys |
-| `scripts/setup-local-worker.sh` | A service principal for the GPU workers you run in Docker on your own machine against dev: the API's Worker role, queue and blob data roles, and the env file the workspace's `dev/compose.cloud.yaml` reads. Run again to reuse it; it creates a secret only with `--env-file` |
+| `scripts/setup-local-dev.sh` | Access for services you run on your own machine against dev: a service principal for your containers with the API's Worker role, and for it and for you the storage data roles, App Configuration Data Reader and Key Vault Secrets User; with `--queue-prefix` your own work queues; with `--env-file` the secrets file with the store's address and a generated `WORKER_SHARED_SECRET`. Run again to reuse it; it creates a secret only with `--env-file` |
 | `scripts/set-environment-variables.sh` | Sets the GitHub Environment variables every repository's pipeline reads |
 | `tests/` | Checks the workflows and the templates agree with each other |
 
@@ -21,6 +21,18 @@ environment (Consumption plus an optional serverless T4 GPU profile), the API co
 (CPU) and `tracking` and `training` (T4 profile, only when `enableGpuProfile` is true). Each worker
 job scales from zero on its queues, runs one message per execution (`WORKER_MODE=single`) and calls
 the API back with a token from its managed identity (`WORKER_API_SCOPE`).
+
+## Settings store (App Configuration)
+`enableAppConfiguration` (on in `dev.bicepparam`, off in `prod.bicepparam`) creates a Free-tier App
+Configuration store (`modules/appconfig.bicep`), Entra-only with local auth off. The deployment writes
+one set of the environment's values per service label — `api`, `media-worker`, `tracking-worker`,
+`training-worker` — tagged `managedBy=bicep`; a service reads its label plus the unlabelled keys,
+which are shared and added by hand in the portal. An empty value clears a default of the service's
+own settings file (the emulator connection strings). Secrets are Key Vault references, never plain
+values. The containers do not read the store yet: their `env` stays the source until it is switched
+over. One-time step: run `scripts/setup-deploy-identities.sh` again so the deploy identity gets App
+Configuration Data Owner. `scripts/setup-local-dev.sh` grants a developer App Configuration Data
+Reader and, with `--env-file`, writes the store's address to the secrets file.
 
 ## Check
 ```

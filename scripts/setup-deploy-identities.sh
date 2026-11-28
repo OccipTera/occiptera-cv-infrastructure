@@ -5,7 +5,8 @@
 #   scripts/setup-deploy-identities.sh <dev|prod> <resource-group> [--dry-run]
 #
 # Each identity gets a federated credential (no secret): subject repo:OccipTera/<repo>:environment:<env>.
-#   occiptera-cv-infrastructure  Contributor + User Access Administrator on the resource group (it owns the templates)
+#   occiptera-cv-infrastructure  Contributor + User Access Administrator + App Configuration Data Owner on the resource group
+#                                (it owns the templates and writes the settings store's key-values)
 #   occiptera-cv-api             Contributor on the API app only, AcrPush on the registry
 #   occiptera-cv-media-worker    Contributor on the media job only, AcrPush on the registry
 #   occiptera-cv-tracking-worker Contributor on the tracking job only, AcrPush on the registry
@@ -56,6 +57,7 @@ resource_id() { az resource show -g "$GROUP" -n "$1" --resource-type "$2" --quer
 identity occiptera-cv-infrastructure
 grant Contributor "$GROUP_ID"
 grant "User Access Administrator" "$GROUP_ID"
+grant "App Configuration Data Owner" "$GROUP_ID"
 echo "occiptera-cv-infrastructure AZURE_CLIENT_ID=$CLIENT"
 
 deploy_to() {
