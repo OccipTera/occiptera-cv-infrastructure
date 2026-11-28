@@ -22,6 +22,17 @@ environment (Consumption plus an optional serverless T4 GPU profile), the API co
 job scales from zero on its queues, runs one message per execution (`WORKER_MODE=single`) and calls
 the API back with a token from its managed identity (`WORKER_API_SCOPE`).
 
+## Settings store (App Configuration)
+`enableAppConfiguration` (on in `dev.bicepparam`, off in `prod.bicepparam`) creates a Free-tier App
+Configuration store (`modules/appconfig.bicep`), Entra-only with local auth off. The deployment writes
+the environment's values — storage endpoints, sign-in, CORS, the feature switches — under the label
+`envName`, tagged `managedBy=bicep`; secrets are written as Key Vault references, never plain values.
+The containers do not read the store yet: their `env` stays the source until it is switched over.
+One-time step: run `scripts/setup-deploy-identities.sh` again so the infrastructure deploy identity
+gets App Configuration Data Owner (it writes the key-values as its own identity). A developer gets
+access with `scripts/setup-local-dev.sh` (App Configuration Data Reader, and with `--env-file` the
+store's address in `dev/.secrets.env`).
+
 ## Check
 ```
 az bicep build --file main.bicep --stdout > /dev/null
