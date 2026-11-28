@@ -22,9 +22,9 @@ param authApiAudience = 'api://684fb724-5594-46c4-b3fc-8edbc7b291da'
 // A monthly cost budget with e-mail warnings (0 = none). GPU time is the cost to watch.
 param budgetAmount = 30
 param budgetContacts = ['madusanka.wettewa@gmail.com']
-// Run work on users' own machines. Off until the connector exists; then set true and add the GitHub secret RUN_TOKEN_SIGNING_KEY
-// (at least 32 random bytes, for example: openssl rand -base64 48).
-param enableMachines = false
+// Run work on users' own machines (the connector API, run tokens, the private bundle container). Needs the GitHub secret RUN_TOKEN_SIGNING_KEY in
+// the dev environment BEFORE this is deployed (at least 32 random bytes, for example: openssl rand -base64 48).
+param enableMachines = true
 // The settings store for local runs against dev (workspace profiles dev and dev-remote). Free tier: one per subscription.
 param enableAppConfiguration = true
 param runTokenSigningKey = readEnvironmentVariable('RUN_TOKEN_SIGNING_KEY', '')
