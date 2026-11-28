@@ -4,7 +4,8 @@ param envName = 'dev'
 // The deploy workflow sets API_IMAGE, MEDIA_IMAGE, TRACKING_IMAGE and TRAINING_IMAGE; without them (the first deployment,
 // before any image is pushed) the apps start with a placeholder image.
 param apiImage = readEnvironmentVariable('API_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
-param corsOrigins = ['https://victorious-sky-0b838320f.8.azurestaticapps.net']
+// One origin per item: the storage CORS rule takes each item as one origin. localhost:5173 is the web app run locally against dev.
+param corsOrigins = ['https://victorious-sky-0b838320f.8.azurestaticapps.net', 'http://localhost:5173']
 param storageSku = 'Standard_LRS'
 // Flip to true once GPU quota is approved in the target region.
 param enableGpuProfile = false
@@ -24,4 +25,6 @@ param budgetContacts = ['madusanka.wettewa@gmail.com']
 // Run work on users' own machines. Off until the connector exists; then set true and add the GitHub secret RUN_TOKEN_SIGNING_KEY
 // (at least 32 random bytes, for example: openssl rand -base64 48).
 param enableMachines = false
+// The settings store for local runs against dev (workspace profiles dev and dev-remote). Free tier: one per subscription.
+param enableAppConfiguration = true
 param runTokenSigningKey = readEnvironmentVariable('RUN_TOKEN_SIGNING_KEY', '')

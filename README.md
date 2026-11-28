@@ -9,7 +9,7 @@ pipelines every other repository reuses, and the scripts that make the deploymen
 | `entra/entra_setup.py` | Creates the Entra app registrations sign-in needs (API app with scope `access_as_user` and app role `Worker`, SPA app); `--dry-run` prints every request and sends nothing |
 | `.github/workflows/python-ci.yml`, `build-image.yml`, `deploy-app.yml` | Reusable workflows the other repositories call as `OccipTera/occiptera-cv-infrastructure/.github/workflows/<file>@v1` |
 | `scripts/setup-deploy-identities.sh` | One deployment identity per repository per environment (federated credential, no secret), each allowed to touch only what that repository deploys |
-| `scripts/setup-local-worker.sh` | A service principal for the GPU workers you run in Docker on your own machine against dev: the API's Worker role, queue and blob data roles, and the env file the workspace's `dev/compose.cloud.yaml` reads. Run again to reuse it; it creates a secret only with `--env-file` |
+| `scripts/setup-local-dev.sh` | Access for services you run on your own machine against dev (the workspace profiles `dev` and `dev-remote`): a service principal for your containers with the API's Worker role, and for it and for you the storage data roles, App Configuration Data Reader and Key Vault Secrets User; with `--queue-prefix` your own work queues; with `--env-file` the workspace's `dev/.secrets.env`. Run again to reuse it; it creates a secret only with `--env-file` |
 | `scripts/set-environment-variables.sh` | Sets the GitHub Environment variables every repository's pipeline reads |
 | `tests/` | Checks the workflows and the templates agree with each other |
 
