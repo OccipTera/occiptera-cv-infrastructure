@@ -11,7 +11,7 @@
 #      storage account, App Configuration Data Reader on the settings store, Key Vault Secrets User on the vault.
 #   4. With --queue-prefix: your own copies of the work queues (<prefix>jobs-media, ...), so a local API's runs reach only your
 #      local workers. Data roles cannot create queues, so they are created here through the management API.
-#   5. With --env-file: a new client secret (1 year) and a generated WORKER_SHARED_SECRET, written to that file (normally the
+#   5. With --env-file: a new client secret (1 year), the store's address and a generated WORKER_SHARED_SECRET, written to that file (normally the
 #      workspace's dev/.secrets.env) with owner-only permissions. The secret is never printed. Without --env-file no secret is created.
 # Run it as someone who may create app registrations, grant app roles and create role assignments. Dev only: production is
 # configured by its deployment pipeline and nobody runs local services against it.
@@ -143,6 +143,8 @@ if [ -n "$ENV_FILE" ]; then
 AZURE_TENANT_ID=${TENANT}
 AZURE_CLIENT_ID=${CLIENT_ID}
 AZURE_CLIENT_SECRET=${SECRET}
+# The settings store the dev and dev-remote profiles read (not a secret).
+APP_CONFIG_ENDPOINT=${STORE_ENDPOINT%/}
 # Shared by your local API and your local workers (profile dev); the cloud never uses it.
 WORKER_SHARED_SECRET=${SHARED}
 EOF
