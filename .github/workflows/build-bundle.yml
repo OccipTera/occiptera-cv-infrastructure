@@ -45,8 +45,8 @@ permissions:
 
 env:
   # python-build-standalone: the install_only CPython builds honour PYTHONPATH (the Windows embeddable zip does not).
-  PBS_RELEASE: "20260101"
-  PBS_PYTHON: "3.12"
+  PBS_RELEASE: "20261124"
+  PBS_PYTHON: "3.12.16"
 
 jobs:
   build:
@@ -99,7 +99,7 @@ jobs:
           mkdir -p build/base
           if [ "${{ matrix.platform }}" = "win-x64" ]; then triple="x86_64-pc-windows-msvc"; else triple="x86_64-unknown-linux-gnu"; fi
           cuda_tag="cu$(echo '${{ steps.cfg.outputs.cuda }}' | tr -d .)"
-          url="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PBS_PYTHON}-${PBS_RELEASE}-${triple}-install_only.tar.gz"
+          url="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PBS_PYTHON}%2B${PBS_RELEASE}-${triple}-install_only.tar.gz"
           curl -fsSL "$url" -o python.tar.gz
           tar -xzf python.tar.gz -C build/base      # unpacks to build/base/python
           if [ "${{ matrix.platform }}" = "win-x64" ]; then py="build/base/python/python.exe"; else py="build/base/python/bin/python3"; fi
