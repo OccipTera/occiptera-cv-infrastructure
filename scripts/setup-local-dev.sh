@@ -7,7 +7,7 @@
 #   1. App registration "cvf-dev-local" and its service principal (single tenant, no redirect URIs): the identity of the
 #      containers you run in Docker. Runs from an IDE or a terminal use your own `az login` instead.
 #   2. The API's "Worker" app role for that service principal (local GPU workers serving the dev API).
-#   3. For the service principal AND for you (the signed-in user): Storage Blob, Queue and Table Data Contributor on the dev
+#   3. For the service principal AND for you (the signed-in user): Storage Blob, Queue and Table Data Contributor and Storage Blob Delegator (what the API identity holds, for upload links) on the dev
 #      storage account, App Configuration Data Reader on the settings store, Key Vault Secrets User on the vault.
 #   4. With --queue-prefix: your own copies of the work queues (<prefix>jobs-media, ...), so a local API's runs reach only your
 #      local workers. Data roles cannot create queues, so they are created here through the management API.
@@ -111,7 +111,7 @@ grant() {  # <principal id> <principal type> <role> <scope> <what, for the messa
 }
 for principal in "$SP_ID ServicePrincipal" "$ME_ID User"; do
   set -- $principal
-  for role in "Storage Blob Data Contributor" "Storage Queue Data Contributor" "Storage Table Data Contributor"; do
+  for role in "Storage Blob Data Contributor" "Storage Blob Delegator" "Storage Queue Data Contributor" "Storage Table Data Contributor"; do
     grant "$1" "$2" "$role" "$STORAGE_ID" "$STORAGE_NAME"
   done
   grant "$1" "$2" "App Configuration Data Reader" "$STORE_ID" "the settings store"
