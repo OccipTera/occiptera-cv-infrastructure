@@ -105,6 +105,11 @@ module swa 'modules/swa.bicep' = {
 
 var connectorWebUrl = empty(webAppUrl) ? 'https://${swa.outputs.defaultHostname}' : webAppUrl
 
+// The store's name and address are known from the names alone. The API needs the address, and the store's values need the API's address,
+// so the address cannot come from the module's output without a cycle.
+var appConfigName = '${base}-appcs-${take(unique, 6)}'
+var appConfigEndpoint = 'https://${appConfigName}.azconfig.io'
+
 module api 'modules/api-app.bicep' = {
   name: 'api'
   params: {
@@ -145,7 +150,11 @@ module api 'modules/api-app.bicep' = {
       { name: 'AUTH_REQUIRE_PRODUCTION', value: 'true' }
       { name: 'API_DOCS_ENABLED', value: 'false' }
       { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: monitoring.outputs.appInsightsConnectionString }
-    ], enableMachines ? [
+    ], enableAppConfiguration ? [
+      // The API's settings file defaults to the local emulator (connection strings, no sign-in). The store's api set replaces those
+      // (Container Apps drops an empty env value, so the env alone cannot clear them), and the API reads it as its own identity.
+      { name: 'APP_CONFIG_ENDPOINT', value: appConfigEndpoint }
+    ] : [], enableMachines ? [
       // Machines: the connector API, run tokens signed with the Key Vault secret, and the address a connector and its
       // workers reach this API on (the app's default domain: the module cannot read its own output).
       { name: 'COMPUTE_MACHINES_ENABLED', value: 'true' }
@@ -301,7 +310,7 @@ var appConfigSecretUris = {
 module appconfig 'modules/appconfig.bicep' = if (enableAppConfiguration) {
   name: 'appconfig'
   params: {
-    name: '${base}-appcs-${take(unique, 6)}'
+    name: appConfigName
     location: location
     readerPrincipalIds: [identities.outputs.apiPrincipalId, identities.outputs.workerPrincipalId]
     valuesByLabel: appConfigValues

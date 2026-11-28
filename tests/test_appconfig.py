@@ -184,9 +184,16 @@ def test_the_api_set_invents_no_key_the_container_env_does_not_have():
     assert not unknown, f"the api set holds keys the container env has no name for: {sorted(unknown)}"
 
 
-def test_the_containers_do_not_read_the_store_yet():
-    for path in ("main.bicep", "modules/api-app.bicep", "modules/worker-job.bicep"):
-        assert "APP_CONFIG_ENDPOINT" not in _read(ROOT / path), f"{path} must not give containers APP_CONFIG_ENDPOINT yet"
+def test_only_the_api_container_reads_the_store_for_now():
+    # The API image takes its defaults from a settings file made for a bare machine; the store's api set replaces them.
+    assert "APP_CONFIG_ENDPOINT" in _read(ROOT / "main.bicep")
+    assert "APP_CONFIG_ENDPOINT" not in _read(ROOT / "modules" / "worker-job.bicep"), "the workers do not read the store yet"
+
+
+def test_the_store_address_is_built_from_its_name_so_the_api_and_the_store_do_not_depend_on_each_other():
+    text = _read(ROOT / "main.bicep")
+    assert "var appConfigEndpoint = 'https://${appConfigName}.azconfig.io'" in text
+    assert "appconfig!.outputs.endpoint" not in text.split("module api ")[1].split("module mediaJob")[0]
 
 
 def test_dev_turns_the_store_on_and_prod_does_not():
