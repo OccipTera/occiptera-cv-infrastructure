@@ -66,3 +66,31 @@ def test_a_bundle_is_only_built_on_windows_or_linux_x64(monkeypatch):
         build_local.host_platform_name()
     monkeypatch.setattr(build_local.sys, "platform", "win32")
     assert build_local.host_platform_name() == "win-x64"
+
+
+def test_the_local_build_and_the_pipeline_use_the_same_standalone_python():
+    import re
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "build-bundle.yml").read_text(encoding="utf-8")
+    assert f'PBS_RELEASE: "{build_local.PBS_RELEASE}"' in workflow
+    assert f'PBS_PYTHON: "{build_local.PBS_PYTHON}"' in workflow
+    # The release's file names carry the full Python version and a plus sign (sent as %2B in the address).
+    assert re.fullmatch(r"3\.\d+\.\d+", build_local.PBS_PYTHON)
+
+
+def test_data_files_are_copied_beside_the_compiled_modules_and_source_is_not(tmp_path):
+    src, code = tmp_path / "src", tmp_path / "code"
+    (src / "pkg" / "sub").mkdir(parents=True)
+    (src / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (src / "pkg" / "mod.py").write_text("x = 1", encoding="utf-8")
+    (src / "pkg" / "appsettings.json").write_text("{}", encoding="utf-8")
+    (src / "pkg" / "sub" / "catalog.yaml").write_text("a: 1", encoding="utf-8")
+    (src / "pkg" / "__pycache__").mkdir()
+    (src / "pkg" / "__pycache__" / "mod.cpython-312.pyc").write_bytes(b"x")
+
+    copied = build_local.copy_package_data(src, code, ["pkg"])
+
+    assert copied == ["pkg/appsettings.json", "pkg/sub/catalog.yaml"]
+    assert (code / "pkg" / "appsettings.json").is_file() and (code / "pkg" / "sub" / "catalog.yaml").is_file()
+    assert not list(code.rglob("*.py")) and not list(code.rglob("*.pyc"))

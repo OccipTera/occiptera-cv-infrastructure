@@ -34,8 +34,8 @@ from .assemble import bundles_yaml_entry, load_config
 from .manifest import generate_key_pair
 
 # The same standalone interpreter the pipeline uses (keep in step with the env block of build-bundle.yml).
-PBS_RELEASE = "20260101"
-PBS_PYTHON = "3.12"
+PBS_RELEASE = "20261124"
+PBS_PYTHON = "3.12.16"
 
 # Azurite's published development account: a well-known local-only credential, not a secret.
 AZURITE_CONNECTION_STRING = (
@@ -43,6 +43,10 @@ AZURITE_CONNECTION_STRING = (
     "AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;"
     "BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;"
 )
+
+
+# pip is told where its cache is (set in main, inside --out), so a second run of the build does not download PyTorch again.
+PIP_CACHE: list[str] = ["--no-cache-dir"]
 
 
 class BuildError(Exception):
@@ -74,10 +78,10 @@ def _output(command: list[str], *, env: dict[str, str] | None = None) -> str:
 def download_python(platform: str, cache: Path, base: Path) -> Path:
     """The standalone CPython of ``PBS_RELEASE``, unpacked to ``base/python``; returns the interpreter."""
     triple = "x86_64-pc-windows-msvc" if platform == "win-x64" else "x86_64-unknown-linux-gnu"
-    name = f"cpython-{PBS_PYTHON}-{PBS_RELEASE}-{triple}-install_only.tar.gz"
+    name = f"cpython-{PBS_PYTHON}+{PBS_RELEASE}-{triple}-install_only.tar.gz"
     archive = cache / name
     if not archive.exists():
-        url = f"https://github.com/astral-sh/python-build-standalone/releases/download/{PBS_RELEASE}/{name}"
+        url = f"https://github.com/astral-sh/python-build-standalone/releases/download/{PBS_RELEASE}/{name.replace('+', '%2B')}"
         print(f"downloading {url}", flush=True)
         cache.mkdir(parents=True, exist_ok=True)
         partial = archive.with_suffix(".part")
@@ -92,7 +96,7 @@ def download_python(platform: str, cache: Path, base: Path) -> Path:
 
 def install_torch(py: Path, torch: str, vision: str, cuda: str) -> None:
     cuda_tag = "cu" + cuda.replace(".", "")
-    _run([str(py), "-m", "pip", "install", "--no-cache-dir", f"torch=={torch}", f"torchvision=={vision}",
+    _run([str(py), "-m", "pip", "install", *PIP_CACHE, f"torch=={torch}", f"torchvision=={vision}",
           "--index-url", f"https://download.pytorch.org/whl/{cuda_tag}"])
 
 
@@ -107,8 +111,10 @@ def install_role_wheels(py: Path, lock: Path, target: Path) -> None:
     filtered.write_text("\n".join(lines) + "\n", encoding="utf-8")
     target.mkdir(parents=True, exist_ok=True)
     # Build tools for a source distribution (a pinned git requirement) that must see the already installed PyTorch.
-    _run([str(py), "-m", "pip", "install", "--no-cache-dir", "setuptools", "wheel"])
-    _run([str(py), "-m", "pip", "install", "--no-cache-dir", "--no-deps", "--no-build-isolation", "--target", str(target), "-r", str(filtered)])
+    _run([str(py), "-m", "pip", "install", *PIP_CACHE, "setuptools", "wheel"])
+    # SAM 2's optional CUDA extension is not built (it needs the CUDA compiler); SAM 2 runs without it, as in the container image.
+    env = {**os.environ, "SAM2_BUILD_CUDA": "0", "SAM2_BUILD_ALLOW_ERRORS": "1"}
+    _run([str(py), "-m", "pip", "install", *PIP_CACHE, "--no-deps", "--no-build-isolation", "--target", str(target), "-r", str(filtered)], env=env)
 
 
 def copy_extra_files(config, role_repo: Path, role_dir: Path) -> None:
@@ -135,7 +141,7 @@ def compile_code(py: Path, config, src: Path, role_site: Path, work: Path, code:
     out = work / "nuitka"
     out.mkdir(parents=True, exist_ok=True)
     code.mkdir(parents=True, exist_ok=True)
-    _run([str(py), "-m", "pip", "install", "--no-cache-dir", "nuitka", "ordered-set", "zstandard"])
+    _run([str(py), "-m", "pip", "install", *PIP_CACHE, "nuitka", "ordered-set", "zstandard"])
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(src), str(role_site)])}
     for package in config.code_packages:
         _run([str(py), "-m", "nuitka", "--module", str(src / package), f"--include-package={package}", f"--output-dir={out}",
@@ -145,8 +151,29 @@ def compile_code(py: Path, config, src: Path, role_site: Path, work: Path, code:
         raise BuildError("nothing was compiled")
     for module in compiled:
         shutil.copy2(module, code / module.name)
+    data = copy_package_data(src, code, config.code_packages)
+    print(f"data files beside the compiled modules: {len(data)}", flush=True)
     if any(code.rglob("*.py")):
         raise BuildError("a .py source is in the code layer")
+
+
+def copy_package_data(src: Path, code: Path, packages: list[str]) -> list[str]:
+    """Copy every file of the packages that is not Python source (settings files, catalogues, schemas) to the same place under ``code``.
+
+    The compiled modules read their data files next to themselves (a compiled package reports the folder it would have had as its location), so the
+    code layer carries them beside the modules. Source (``.py``, ``.pyi``, bytecode) never goes in: the layer check below refuses it.
+    """
+    copied: list[str] = []
+    for package in packages:
+        for path in sorted((src / package).rglob("*")):
+            if not path.is_file() or path.suffix in (".py", ".pyi", ".pyc", ".pyo") or "__pycache__" in path.parts:
+                continue
+            relative = path.relative_to(src)
+            target = code / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+            copied.append(relative.as_posix())
+    return copied
 
 
 def read_facts(py: Path, config, src: Path, role_site: Path) -> tuple[str, str]:
@@ -209,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--core-repo", required=True, type=Path, help="the occiptera-cv-core checkout")
     parser.add_argument("--config", default="bundle.yaml", help="the role's bundle.yaml, relative to --role-repo")
     parser.add_argument("--version", required=True, help="dotted numbers, for example 0.0.1; use a new one for each build you upload")
-    parser.add_argument("--out", default=Path("build-local"), type=Path)
+    parser.add_argument("--out", default=Path("build-local"), type=Path, help="keep it short (for example C:/b): PyTorch's paths are long")
     parser.add_argument("--upload-azurite", action="store_true", help="copy the result into a local Azurite container")
     parser.add_argument("--azurite-connection-string", default=AZURITE_CONNECTION_STRING)
     args = parser.parse_args(argv)
@@ -222,7 +249,9 @@ def main(argv: list[str] | None = None) -> int:
         if not lock.is_file():
             raise BuildError(f"the lock file {lock} does not exist; the role repository has to provide it")
         out = args.out.resolve()
-        work = out / "work" / f"{config.role}-{args.version}-{platform}"
+        PIP_CACHE[:] = ["--cache-dir", str(out / "pip-cache")]
+        # Short on purpose: PyTorch has very long file names, and Windows refuses a path over 260 characters unless long paths are switched on.
+        work = out / "w"
         if work.exists():
             shutil.rmtree(work)
         base, role_dir, src, code = work / "base", work / "role", work / "src", work / "code"

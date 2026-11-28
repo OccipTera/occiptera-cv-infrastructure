@@ -14,6 +14,11 @@ MIN_DRIVER: dict[tuple[str, str], str] = {
     ("12.6", "linux-x64"): "560.28.03",
     ("12.8", "win-x64"): "570.65",
     ("12.8", "linux-x64"): "570.26",
+    # CUDA 13.0 and later: NVIDIA lists 580.65.06 for Linux; its notes give no Windows number for the toolkit, so the Windows value is the
+    # 580 branch from the compatibility table (13.x works with any driver of branch 580 or newer). VERIFY it against the driver's own
+    # release notes before the first release: a value that is too low only shows up as a failed self-test on an old 580 driver.
+    ("13.0", "win-x64"): "580.65",
+    ("13.0", "linux-x64"): "580.65.06",
 }
 
 
