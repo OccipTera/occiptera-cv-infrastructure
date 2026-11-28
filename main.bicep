@@ -18,6 +18,8 @@ param enableMachines bool = false
 @secure()
 @description('Signs run tokens when enableMachines is on: at least 32 random bytes, passed in by the deployment pipeline (RUN_TOKEN_SIGNING_KEY).')
 param runTokenSigningKey string = ''
+@description('The web app address a connector is told when it pairs (its tray opens it). Empty: the static web app default address.')
+param webAppUrl string = ''
 @description('Worker images (the API image is apiImage). Placeholders until CI pushes them.')
 param mediaImage string
 param trackingImage string
@@ -101,6 +103,8 @@ module swa 'modules/swa.bicep' = {
   params: { name: '${base}-spa' }
 }
 
+var connectorWebUrl = empty(webAppUrl) ? 'https://${swa.outputs.defaultHostname}' : webAppUrl
+
 module api 'modules/api-app.bicep' = {
   name: 'api'
   params: {
@@ -147,6 +151,7 @@ module api 'modules/api-app.bicep' = {
       { name: 'COMPUTE_MACHINES_ENABLED', value: 'true' }
       { name: 'RUN_TOKEN_SIGNING_KEY', secretRef: 'run-token-key' }
       { name: 'API_PUBLIC_URL', value: 'https://${base}-api.${acaEnv.outputs.defaultDomain}' }
+      { name: 'WEB_APP_URL', value: connectorWebUrl }
     ] : [])
   }
 }
@@ -264,6 +269,7 @@ var appConfigApi = union({
 }, enableMachines ? {
   COMPUTE_MACHINES_ENABLED: 'true'
   API_PUBLIC_URL: 'https://${base}-api.${acaEnv.outputs.defaultDomain}'
+  WEB_APP_URL: connectorWebUrl
 } : {})
 
 // What every worker needs: its queue and blob accounts, the emulator defaults cleared, and the API it reports to.
