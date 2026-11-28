@@ -237,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", default="bundle.yaml", help="the role's bundle.yaml, relative to --role-repo")
     parser.add_argument("--version", required=True, help="dotted numbers, for example 0.0.1; use a new one for each build you upload")
     parser.add_argument("--out", default=Path("build-local"), type=Path, help="keep it short (for example C:/b): PyTorch's paths are long")
+    parser.add_argument("--signing-key-file", type=Path, help="sign with the RELEASE private key (a PEM file you keep safe) instead of a throwaway one, "
+                        "for a bundle meant for a deployed environment; needs --code-key-master-file too")
+    parser.add_argument("--code-key-master-file", type=Path, help="the text of the BUNDLE_CODE_KEY_MASTER secret, in a file (never in a repository)")
     parser.add_argument("--upload-azurite", action="store_true", help="copy the result into a local Azurite container")
     parser.add_argument("--azurite-connection-string", default=AZURITE_CONNECTION_STRING)
     args = parser.parse_args(argv)
@@ -266,7 +269,14 @@ def main(argv: list[str] | None = None) -> int:
         compile_code(py, config, src, role_site, work, code)
         caps, kinds = read_facts(py, config, src, role_site)
 
-        pem, master = ensure_dev_keys(out / "dev-keys")
+        if bool(args.signing_key_file) != bool(args.code_key_master_file):
+            raise BuildError("--signing-key-file and --code-key-master-file go together")
+        if args.signing_key_file:
+            pem = args.signing_key_file.read_bytes()
+            master = args.code_key_master_file.read_text(encoding="ascii").strip()
+            print("signing with the RELEASE key: this bundle is for a deployed environment, not for --dev", flush=True)
+        else:
+            pem, master = ensure_dev_keys(out / "dev-keys")
         env = {**os.environ, "BUNDLE_SIGNING_KEY": pem.decode("utf-8"), "BUNDLE_CODE_KEY_MASTER": master}
         builder_root = Path(__file__).resolve().parents[2]
         release_json = _output([sys.executable, "-m", "scripts.bundle.assemble", "--config", str(role_repo / args.config), "--version", args.version,
@@ -287,8 +297,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  CUDA architectures: {caps}")
     print("The API's bundles.yaml entry for this build (the key is `bundles:` in foundry_api/compute/bundles.yaml):")
     print("  " + json.dumps(bundles_yaml_entry(release, [platform])))
-    print("Run the connector against it with:")
-    print(f"  foundry-connector run --dev --api <your local API> --trusted-key-file {out / 'dev-keys' / 'public-key.b64'}")
+    if args.signing_key_file:
+        print("Upload it to the deployed environment with scripts.bundle.publish_hosted (it checks the signature first).")
+    else:
+        print("Run the connector against it with:")
+        print(f"  foundry-connector run --dev --api <your local API> --trusted-key-file {out / 'dev-keys' / 'public-key.b64'}")
     return 0
 
 
