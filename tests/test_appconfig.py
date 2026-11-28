@@ -98,7 +98,7 @@ def _label_names(main: str, var: str = "appConfigValues") -> set[str]:
 
 def test_the_store_is_free_tier_with_local_auth_off():
     text = _read(ROOT / "modules" / "appconfig.bicep")
-    assert re.search(r"sku: \{ name: 'free' \}", text), "the store must be the free sku"
+    assert re.search(r"sku: \{ name: 'developer' \}", text), "the store must be the developer sku (the no-cost tier; a live store cannot go back to free)"
     assert "disableLocalAuth: true" in text, "the store must be Entra-only (no access keys)"
     assert "'Pass-through'" in text, "the deployment writes key-values as its own identity (Pass-through)"
 
