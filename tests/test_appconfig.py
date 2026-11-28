@@ -281,5 +281,5 @@ def test_the_templates_build_when_bicep_is_available():
         )
         assert result.returncode == 0, f"parameters/{env}.bicepparam must build"
         if env == "dev":
-            params = json.loads(result.stdout)
+            params = json.loads(json.loads(result.stdout)["parametersJson"])  # build-params wraps the parameters file in "parametersJson"
             assert params["parameters"]["enableAppConfiguration"]["value"] is True, "the built dev params must enable the store"
