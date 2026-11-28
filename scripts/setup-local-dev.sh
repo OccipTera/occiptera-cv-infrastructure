@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Let services you run on your own machine work against the dev environment (the workspace profiles dev and dev-remote).
+# Let services you run on your own machine work against the dev environment: its settings store, storage, queues and sign-in.
 #
 #   scripts/setup-local-dev.sh dev <resource-group> [--queue-prefix <name>-] [--env-file <path>] [--dry-run]
 #
@@ -139,18 +139,32 @@ if [ -n "$ENV_FILE" ]; then
     umask 077
     cat > "$ENV_FILE" <<EOF
 # Written by the infrastructure repository's scripts/setup-local-dev.sh. Holds secrets: never commit it.
-# The identity of the containers you run against dev (runs from an IDE use az login instead).
+# Every service reads this file as its process environment, which overrides the settings store and its own appsettings.json.
+#
+# The identity the containers sign in with (runs from an IDE use az login instead).
 AZURE_TENANT_ID=${TENANT}
 AZURE_CLIENT_ID=${CLIENT_ID}
 AZURE_CLIENT_SECRET=${SECRET}
-# The settings store the dev and dev-remote profiles read (not a secret).
+# The settings store: with this set, every service reads its labelled keys from it. Delete the line to use only the defaults files.
 APP_CONFIG_ENDPOINT=${STORE_ENDPOINT%/}
-# Shared by your local API and your local workers (profile dev); the cloud never uses it.
+#
+# Your local API and workers on the deployed dev resources (the main use):
+# Shared by your local API and your local workers; the deployed environment never uses it.
 WORKER_SHARED_SECRET=${SHARED}
+WORKER_API_URL=http://api:8000
+${PREFIX:+DISPATCH_QUEUE_PREFIX=${PREFIX}}
+# An API with unmerged code must not migrate the shared dev tables, and the store's production checks are off for local runs.
+STORAGE_MIGRATIONS_ENABLED=false
+AUTH_REQUIRE_PRODUCTION=false
+API_DOCS_ENABLED=true
+#
+# GPU workers only, serving the DEPLOYED dev API: delete WORKER_SHARED_SECRET, WORKER_API_URL and DISPATCH_QUEUE_PREFIX above (the
+# store gives the workers the deployed API and its queues), then: docker compose --profile gpu up. While they run they are the only
+# consumers of the dev GPU queues; stop them when you are done.
 EOF
     echo "wrote $ENV_FILE (owner-only; role assignments can take a few minutes to take effect)"
   fi
 else
   echo "no --env-file given: no secret was created. Run again with --env-file <path> to create one and write the file."
 fi
-echo "local dev: $NAME client id $CLIENT_ID, store $STORE_ENDPOINT (label dev), storage $STORAGE_NAME${PREFIX:+, queues ${PREFIX}jobs-*}"
+echo "local dev: $NAME client id $CLIENT_ID, store $STORE_ENDPOINT, storage $STORAGE_NAME${PREFIX:+, queues ${PREFIX}jobs-*}"

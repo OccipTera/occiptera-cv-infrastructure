@@ -1,20 +1,22 @@
-// Azure App Configuration: the environment's settings in one place, read by local runs (and, later, the containers) at start-up.
+// Azure App Configuration: the environment's settings, read by the services at start-up (local runs now, the containers later).
 // Free tier: one store per subscription, 1,000 requests a day, no SLA, so it serves dev only (prod keeps its container env).
 //
-// The deployment writes the values it knows (endpoints, sign-in, CORS, switches) under the environment's label, tagged
-// managedBy=bicep; values added by hand in the portal are left alone. Secrets are Key Vault references, never plain values.
+// The deployment writes the values it knows (endpoints, sign-in, CORS, switches) once per service label (api, media-worker, ...),
+// tagged managedBy=bicep; values added by hand in the portal are left alone. Secrets are Key Vault references, never plain values.
+// An empty plain value is allowed: it clears a default of the service's own settings file (an emulator connection string).
 // Access is Entra only (no access keys). The deployment writes key-values through the data plane as its own identity
 // (Pass-through), so it needs App Configuration Data Owner (scripts/setup-deploy-identities.sh grants it).
 param name string
 param location string
-@description('Label the values are written under: the environment name (dev, prod).')
-param label string
 @description('Principals that read the store at start-up (App Configuration Data Reader).')
 param readerPrincipalIds array = []
-@description('Plain values: { SETTING_NAME: \'value\' }. Never a secret.')
-param values object = {}
-@description('Key Vault references: { SETTING_NAME: \'https://<vault>/secrets/<name>\' }.')
-param secretUris object = {}
+@description('Plain values by service label: { api: { SETTING_NAME: value }, media-worker: { ... } }. Never a secret.')
+param valuesByLabel object = {}
+@description('Key Vault references by service label: { api: { SETTING_NAME: https://<vault>/secrets/<name> } }.')
+param secretUrisByLabel object = {}
+
+var plainEntries = flatten(map(items(valuesByLabel), byLabel => map(items(byLabel.value), kv => { label: byLabel.key, key: kv.key, value: string(kv.value) })))
+var secretEntries = flatten(map(items(secretUrisByLabel), byLabel => map(items(byLabel.value), kv => { label: byLabel.key, key: kv.key, uri: string(kv.value) })))
 
 resource store 'Microsoft.AppConfiguration/configurationStores@2024-05-01' = {
   name: name
@@ -30,22 +32,22 @@ resource store 'Microsoft.AppConfiguration/configurationStores@2024-05-01' = {
 }
 
 resource plain 'Microsoft.AppConfiguration/configurationStores/keyValues@2024-05-01' = [
-  for item in items(values): {
+  for item in plainEntries: {
     parent: store
-    name: '${item.key}$${label}'
+    name: '${item.key}$${item.label}'
     properties: {
-      value: string(item.value)
+      value: item.value
       tags: { managedBy: 'bicep' }
     }
   }
 ]
 
 resource secrets 'Microsoft.AppConfiguration/configurationStores/keyValues@2024-05-01' = [
-  for item in items(secretUris): {
+  for item in secretEntries: {
     parent: store
-    name: '${item.key}$${label}'
+    name: '${item.key}$${item.label}'
     properties: {
-      value: string({ uri: item.value })
+      value: string({ uri: item.uri })
       contentType: 'application/vnd.microsoft.appconfig.keyvaultref+json;charset=utf-8'
       tags: { managedBy: 'bicep' }
     }

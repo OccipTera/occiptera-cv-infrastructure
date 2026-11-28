@@ -227,14 +227,23 @@ module trainingJob 'modules/worker-job.bicep' = if (enableGpuProfile) {
   }
 }
 
-// The environment's settings for local runs (workspace profiles dev and dev-remote): what the containers are given below, under the
-// label envName. The containers do not read the store yet; their env stays the source until it is switched over.
+// The environment's settings, one set per service under the service's label (the label in that service's appsettings.json): api,
+// media-worker, tracking-worker, training-worker. The service reads its label and the unlabelled keys, and they override its file.
+// Keep each set in step with that file: a setting the file defaults for a bare machine (Azurite, no sign-in) and this environment
+// changes must be here, and an empty value clears a file default (the emulator connection strings). The containers do not read the
+// store yet; their env stays the source until it is switched over.
 // Not in the store: process settings (WORKER_MODE, WORKER_QUEUES, ...), the identity's AZURE_CLIENT_ID, and
 // APPLICATIONINSIGHTS_CONNECTION_STRING (platform).
-var appConfigValues = union({
+var appConfigApi = union({
   AZURE_TABLE_ACCOUNT_URL: storage.outputs.tableEndpoint
   AZURE_BLOB_ACCOUNT_URL: storage.outputs.blobEndpoint
   AZURE_QUEUE_ACCOUNT_URL: storage.outputs.queueEndpoint
+  AZURE_TABLE_AUTH_MODE: 'managed_identity'
+  AZURE_BLOB_AUTH_MODE: 'managed_identity'
+  AZURE_STORAGE_CONNECTION_STRING: ''
+  AZURE_BLOB_CONNECTION_STRING: ''
+  AZURE_QUEUE_CONNECTION_STRING: ''
+  BLOB_PUBLIC_ACCOUNT_URL: storage.outputs.blobEndpoint
   REALTIME_ENABLED: 'true'
   CORS_ORIGINS: join(corsOrigins, ',')
   AUTH_MODE: 'oidc'
@@ -243,10 +252,9 @@ var appConfigValues = union({
   AUTH_API_AUDIENCE: authApiAudience
   AUTH_REQUIRE_PRODUCTION: 'true'
   API_DOCS_ENABLED: 'false'
-  WORKER_API_URL: workerApiUrl
-  WORKER_API_SCOPE: workerApiScope
 }, enableRedis ? {
   CACHE_ENABLED: 'true'
+  REALTIME_BACKEND: 'redis'
   REDIS_HOST: redis!.outputs.hostName
   REDIS_PORT: string(redis!.outputs.sslPort)
   REDIS_SSL: 'true'
@@ -258,21 +266,40 @@ var appConfigValues = union({
   API_PUBLIC_URL: 'https://${base}-api.${acaEnv.outputs.defaultDomain}'
 } : {})
 
-var appConfigSecretUris = union(enableRedis ? {
-  REDIS_PASSWORD: keyvault.outputs.redisKeySecretUri
-} : {}, enableMachines ? {
-  RUN_TOKEN_SIGNING_KEY: keyvault.outputs.runTokenKeySecretUri
-} : {})
+// What every worker needs: its queue and blob accounts, the emulator defaults cleared, and the API it reports to.
+var appConfigWorker = {
+  AZURE_QUEUE_ACCOUNT_URL: storage.outputs.queueEndpoint
+  AZURE_BLOB_ACCOUNT_URL: storage.outputs.blobEndpoint
+  AZURE_BLOB_AUTH_MODE: 'managed_identity'
+  AZURE_BLOB_CONNECTION_STRING: ''
+  AZURE_QUEUE_CONNECTION_STRING: ''
+  WORKER_API_URL: workerApiUrl
+  WORKER_API_SCOPE: workerApiScope
+}
+
+var appConfigValues = {
+  api: appConfigApi
+  'media-worker': appConfigWorker
+  'tracking-worker': appConfigWorker
+  'training-worker': appConfigWorker
+}
+
+var appConfigSecretUris = {
+  api: union(enableRedis ? {
+    REDIS_PASSWORD: keyvault.outputs.redisKeySecretUri
+  } : {}, enableMachines ? {
+    RUN_TOKEN_SIGNING_KEY: keyvault.outputs.runTokenKeySecretUri
+  } : {})
+}
 
 module appconfig 'modules/appconfig.bicep' = if (enableAppConfiguration) {
   name: 'appconfig'
   params: {
     name: '${base}-appcs-${take(unique, 6)}'
     location: location
-    label: envName
     readerPrincipalIds: [identities.outputs.apiPrincipalId, identities.outputs.workerPrincipalId]
-    values: appConfigValues
-    secretUris: appConfigSecretUris
+    valuesByLabel: appConfigValues
+    secretUrisByLabel: appConfigSecretUris
   }
 }
 
