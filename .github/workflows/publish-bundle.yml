@@ -7,6 +7,7 @@ name: Build and publish a bundle
 # The build downloads PyTorch (several GB), compiles our code with Nuitka and needs about 15 GB of disk. It does not need a GPU. The first run on a
 # hosted runner is the first time this runs there at all: expect to adjust it (the disk and the compiler are the likely places).
 #
+# The role must match the role named in the worker repository's bundle.yaml.
 # After it succeeds, the job summary shows the line for the API's foundry_api/compute/bundles.yaml. That line goes into a pull request in the API repository.
 on:
   workflow_dispatch:
@@ -15,12 +16,13 @@ on:
         description: The bundle version (dotted numbers, new for every run), for example 0.1.0
         type: string
         required: true
-      role_repo:
-        description: The worker repository that holds bundle.yaml
-        type: string
-        default: occiptera-cv-tracking-worker
+      role:
+        description: The runtime role (the role in the worker repository's bundle.yaml)
+        type: choice
+        options: [tracking, training]
+        default: tracking
       role_ref:
-        description: Branch or tag of the worker repository
+        description: Branch or tag of the worker repository (occiptera-cv-<role>-worker)
         type: string
         default: development
       core_ref:
@@ -56,7 +58,7 @@ jobs:
       - name: The worker repository
         uses: actions/checkout@v7
         with:
-          repository: OccipTera/${{ inputs.role_repo }}
+          repository: OccipTera/occiptera-cv-${{ inputs.role }}-worker
           ref: ${{ inputs.role_ref }}
           token: ${{ secrets.CROSS_REPO_TOKEN }}
           path: role
@@ -130,7 +132,7 @@ jobs:
         shell: pwsh
         working-directory: builder
         run: |
-          python -m scripts.bundle.publish_hosted --bundle-dir "$env:OUT\bundle" --role tracking --version "${{ inputs.version }}" --platform win-x64 `
+          python -m scripts.bundle.publish_hosted --bundle-dir "$env:OUT\bundle" --role "${{ inputs.role }}" --version "${{ inputs.version }}" --platform win-x64 `
             --account "${{ vars.STORAGE_ACCOUNT }}" --public-key "${{ steps.public.outputs.key }}" 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\publish.log"
           if ($LASTEXITCODE -ne 0) { throw "the upload failed" }
           $line = (Get-Content "$env:RUNNER_TEMP\publish.log" | Select-String "manifestSha256" | Select-Object -Last 1).Line.Trim()
