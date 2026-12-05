@@ -23,3 +23,6 @@ param budgetContacts = []
 // (at least 32 random bytes, for example: openssl rand -base64 48).
 param enableMachines = false
 param runTokenSigningKey = readEnvironmentVariable('RUN_TOKEN_SIGNING_KEY', '')
+// Signs the video playback tickets. Needs the GitHub secret VIDEO_TICKET_SECRET in this environment (at least 32 random bytes,
+// its own value per environment; the deploy workflow stops without it). Setup and rotation: README.md.
+param videoTicketSecret = readEnvironmentVariable('VIDEO_TICKET_SECRET', '')

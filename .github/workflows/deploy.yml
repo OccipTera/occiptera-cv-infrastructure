@@ -60,14 +60,24 @@ jobs:
           } | tee -a "$GITHUB_ENV"
       - name: Compile the templates
         run: az bicep build --file main.bicep --stdout > /dev/null
+      - name: The video ticket secret is set
+        env:
+          VIDEO_TICKET_SECRET: ${{ secrets.VIDEO_TICKET_SECRET }}
+        run: |
+          if [ "${#VIDEO_TICKET_SECRET}" -lt 32 ]; then
+            echo "::error::The secret VIDEO_TICKET_SECRET of the ${ENVIRONMENT} environment is missing or shorter than 32 characters (see README.md)."
+            exit 1
+          fi
       - name: What would change
         env:
+          VIDEO_TICKET_SECRET: ${{ secrets.VIDEO_TICKET_SECRET }}
           RUN_TOKEN_SIGNING_KEY: ${{ secrets.RUN_TOKEN_SIGNING_KEY }}
         run: |
           az deployment group what-if --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --template-file main.bicep --parameters "parameters/${ENVIRONMENT}.bicepparam"
       - name: Deploy
         env:
+          VIDEO_TICKET_SECRET: ${{ secrets.VIDEO_TICKET_SECRET }}
           RUN_TOKEN_SIGNING_KEY: ${{ secrets.RUN_TOKEN_SIGNING_KEY }}
         run: |
           az deployment group create --name "infra-${{ github.run_number }}" --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \

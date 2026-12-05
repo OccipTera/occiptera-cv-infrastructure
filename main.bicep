@@ -18,6 +18,9 @@ param enableMachines bool = false
 @secure()
 @description('Signs run tokens when enableMachines is on: at least 32 random bytes, passed in by the deployment pipeline (RUN_TOKEN_SIGNING_KEY).')
 param runTokenSigningKey string = ''
+@secure()
+@description('Signs the video playback tickets: at least 32 random bytes, one value per environment, passed in by the deployment pipeline (VIDEO_TICKET_SECRET). Empty: nothing is written for it.')
+param videoTicketSecret string = ''
 @description('The web app address a connector is told when it pairs (its tray opens it). Empty: the static web app default address.')
 param webAppUrl string = ''
 @description('Worker images (the API image is apiImage). Placeholders until CI pushes them.')
@@ -75,6 +78,7 @@ module keyvault 'modules/keyvault.bicep' = {
     enableRedis: enableRedis
     enableMachines: enableMachines
     runTokenSigningKey: runTokenSigningKey
+    videoTicketSecret: videoTicketSecret
   }
 }
 
@@ -126,6 +130,8 @@ module api 'modules/api-app.bicep' = {
       { name: 'redis-key', keyVaultUrl: keyvault.outputs.redisKeySecretUri, identity: identities.outputs.apiId }
     ] : [], enableMachines ? [
       { name: 'run-token-key', keyVaultUrl: keyvault.outputs.runTokenKeySecretUri, identity: identities.outputs.apiId }
+    ] : [], !empty(videoTicketSecret) ? [
+      { name: 'video-ticket-key', keyVaultUrl: keyvault.outputs.videoTicketSecretUri, identity: identities.outputs.apiId }
     ] : [])
     env: concat(enableRedis ? [
       { name: 'CACHE_ENABLED', value: 'true' }
@@ -161,6 +167,9 @@ module api 'modules/api-app.bicep' = {
       { name: 'RUN_TOKEN_SIGNING_KEY', secretRef: 'run-token-key' }
       { name: 'API_PUBLIC_URL', value: 'https://${base}-api.${acaEnv.outputs.defaultDomain}' }
       { name: 'WEB_APP_URL', value: connectorWebUrl }
+    ] : [], !empty(videoTicketSecret) ? [
+      // Every restart and replica verifies the same video playback tickets.
+      { name: 'VIDEO_TICKET_SECRET', secretRef: 'video-ticket-key' }
     ] : [])
   }
 }
@@ -304,6 +313,8 @@ var appConfigSecretUris = {
     REDIS_PASSWORD: keyvault.outputs.redisKeySecretUri
   } : {}, enableMachines ? {
     RUN_TOKEN_SIGNING_KEY: keyvault.outputs.runTokenKeySecretUri
+  } : {}, !empty(videoTicketSecret) ? {
+    VIDEO_TICKET_SECRET: keyvault.outputs.videoTicketSecretUri
   } : {})
 }
 
