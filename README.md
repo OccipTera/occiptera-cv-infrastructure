@@ -63,6 +63,12 @@ Before the first deployment fill in `parameters/*.bicepparam`: `authIssuers`, `a
 The other repositories reference this repository's workflows at the tag `v1`. Create that tag once
 the workflows are stable, and move it only on purpose: a move changes every repository's CI at once.
 
+## Cost budget
+`budgetAmount` and `budgetContacts` create a monthly budget on the resource group (on in `dev.bicepparam`, off in
+`prod.bicepparam`). An enabled budget also needs `budgetStartDate`, as `YYYY-MM-01`; without it the deployment is
+refused. For a new budget that is the first day of the month it is created in. Once the budget exists, leave the value
+as it is: Azure refuses to change a budget's start date.
+
 ## Video ticket secret
 The API signs the tickets a video player uses in place of a sign-in. Every restart and replica must share one secret:
 the GitHub environment secret `VIDEO_TICKET_SECRET` of this repository goes to Key Vault (`video-ticket-secret`), and

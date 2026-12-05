@@ -37,6 +37,8 @@ param enableAppConfiguration bool = false
 param budgetAmount int = 0
 @description('Who is e-mailed at 80 % and 100 % of the budget (and when 100 % is forecast).')
 param budgetContacts array = []
+@description('The month the budget starts, as YYYY-MM-01. Required when there is a budget, and fixed once it exists: Azure refuses to change it.')
+param budgetStartDate string = ''
 
 var base = 'cvf-${envName}'
 var unique = uniqueString(resourceGroup().id)
@@ -335,6 +337,7 @@ module budget 'modules/budget.bicep' = if (budgetAmount > 0 && !empty(budgetCont
     name: '${base}-budget'
     amount: budgetAmount
     contactEmails: budgetContacts
+    startDate: budgetStartDate
   }
 }
 

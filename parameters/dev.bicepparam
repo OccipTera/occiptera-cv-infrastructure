@@ -22,6 +22,8 @@ param authApiAudience = 'api://684fb724-5594-46c4-b3fc-8edbc7b291da'
 // A monthly cost budget with e-mail warnings (0 = none). GPU time is the cost to watch.
 param budgetAmount = 30
 param budgetContacts = ['madusanka.wettewa@gmail.com']
+// The month the existing budget started. Never change it: Azure refuses a new start date on an existing budget.
+param budgetStartDate = '2026-11-01'
 // Run work on users' own machines (the connector API, run tokens, the private bundle container). Needs the GitHub secret RUN_TOKEN_SIGNING_KEY in
 // the dev environment BEFORE this is deployed (at least 32 random bytes, for example: openssl rand -base64 48).
 param enableMachines = true

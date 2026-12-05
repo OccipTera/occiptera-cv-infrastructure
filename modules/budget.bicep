@@ -6,8 +6,10 @@ param name string
 param amount int
 @description('E-mail addresses that get the warnings.')
 param contactEmails array
-@description('First day of the month the budget starts (must be the first of a month).')
-param startDate string = utcNow('yyyy-MM-01')
+@description('First day of the month the budget starts, as YYYY-MM-01. Azure refuses to change it on an existing budget, so it is a fixed value.')
+@minLength(10)
+@maxLength(10)
+param startDate string
 
 resource budget 'Microsoft.Consumption/budgets@2023-05-01' = {
   name: name
