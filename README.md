@@ -62,3 +62,30 @@ Before the first deployment fill in `parameters/*.bicepparam`: `authIssuers`, `a
 
 The other repositories reference this repository's workflows at the tag `v1`. Create that tag once
 the workflows are stable, and move it only on purpose: a move changes every repository's CI at once.
+
+## Video ticket secret
+The API signs the tickets a video player uses in place of a sign-in. Every restart and replica must share one secret:
+the GitHub environment secret `VIDEO_TICKET_SECRET` of this repository goes to Key Vault (`video-ticket-secret`), and
+the API reads it from there (its container env, and a Key Vault reference in the settings store for local runs).
+The deploy workflow stops before the what-if when it is missing or shorter than 32 characters. A deployment run by
+hand without the variable leaves the stored secret as it is, but takes the reference off the API container, so deploy
+through the workflow.
+
+Set it once per environment, before that environment's first deployment with it, with a different value in each. The
+value goes straight into the secret and is never printed or written to a file:
+
+```
+openssl rand -base64 48 | gh secret set VIDEO_TICKET_SECRET -R OccipTera/occiptera-cv-infrastructure --env <dev|prod>
+```
+
+Rotate it when it may have been exposed:
+
+1. Set a new value with the same command.
+2. Run the `Deploy infrastructure` workflow for that environment (for prod, from an approved release plan).
+3. Restart the API's active revision, so it reads the new value at once (a changed Key Vault value does not create a
+   new revision):
+   `az containerapp revision list -n cvf-<env>-api -g <group> --query "[?properties.active].name" -o tsv`, then
+   `az containerapp revision restart -n cvf-<env>-api -g <group> --revision <name>`.
+
+There is one key at a time: tickets already issued (valid for 30 minutes at most) fail once and the player asks for a
+new one.

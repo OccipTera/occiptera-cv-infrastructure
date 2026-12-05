@@ -28,3 +28,6 @@ param enableMachines = true
 // The settings store for local runs against dev (workspace profiles dev and dev-remote). Free tier: one per subscription.
 param enableAppConfiguration = true
 param runTokenSigningKey = readEnvironmentVariable('RUN_TOKEN_SIGNING_KEY', '')
+// Signs the video playback tickets. Needs the GitHub secret VIDEO_TICKET_SECRET in this environment (at least 32 random bytes,
+// its own value per environment; the deploy workflow stops without it). Setup and rotation: README.md.
+param videoTicketSecret = readEnvironmentVariable('VIDEO_TICKET_SECRET', '')

@@ -12,6 +12,9 @@ param enableMachines bool = false
 @secure()
 @description('Signs the run tokens a worker on a user machine presents to the API (at least 32 random bytes). Supplied by the deployment pipeline, never by a file.')
 param runTokenSigningKey string = ''
+@secure()
+@description('Signs the video playback tickets (at least 32 random bytes). Supplied by the deployment pipeline, never by a file. Empty: the stored secret is left as it is.')
+param videoTicketSecret string = ''
 
 resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: name
@@ -56,7 +59,16 @@ resource runTokenKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (enable
   }
 }
 
+resource videoTicket 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = if (!empty(videoTicketSecret)) {
+  parent: vault
+  name: 'video-ticket-secret'
+  properties: {
+    value: videoTicketSecret
+  }
+}
+
 output runTokenKeySecretUri string = runTokenKey.?properties.secretUri ?? ''
 output redisKeySecretUri string = redisKey.?properties.secretUri ?? ''
+output videoTicketSecretUri string = videoTicket.?properties.secretUri ?? ''
 output vaultUri string = vault.properties.vaultUri
 output vaultName string = vault.name
