@@ -170,7 +170,7 @@ jobs:
             | tee out/release.json
 
       - name: Keep the result (the manifest, its signature, the layers and the key)
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: bundle-${{ steps.cfg.outputs.role }}-${{ inputs.version }}-${{ matrix.platform }}
           path: out
