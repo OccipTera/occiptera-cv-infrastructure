@@ -68,8 +68,8 @@ The API signs the tickets a video player uses in place of a sign-in. Every resta
 the GitHub environment secret `VIDEO_TICKET_SECRET` of this repository goes to Key Vault (`video-ticket-secret`), and
 the API reads it from there (its container env, and a Key Vault reference in the settings store for local runs).
 The deploy workflow stops before the what-if when it is missing or shorter than 32 characters. A deployment run by
-hand without the variable leaves the stored secret as it is, but takes the reference off the API container, so deploy
-through the workflow.
+hand without the variable leaves the stored secret as it is, but takes the reference off the API container, and a
+deployed API refuses to start without it, so deploy through the workflow.
 
 Set it once per environment, before that environment's first deployment with it, with a different value in each. The
 value goes straight into the secret and is never printed or written to a file:
