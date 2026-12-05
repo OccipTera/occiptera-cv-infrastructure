@@ -82,8 +82,9 @@ Rotate it when it may have been exposed:
 
 1. Set a new value with the same command.
 2. Run the `Deploy infrastructure` workflow for that environment (for prod, from an approved release plan).
-3. Restart the API's active revision, so it reads the new value at once (a changed Key Vault value does not create a
-   new revision):
+3. Restart the API's active revision (a changed Key Vault value does not create a new revision). Container Apps may
+   hold the old value for up to about 30 minutes, so after an exposure check that a ticket issued before the rotation
+   is refused, and restart again if it still plays:
    `az containerapp revision list -n cvf-<env>-api -g <group> --query "[?properties.active].name" -o tsv`, then
    `az containerapp revision restart -n cvf-<env>-api -g <group> --revision <name>`.
 
