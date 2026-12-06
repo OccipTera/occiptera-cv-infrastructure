@@ -34,10 +34,12 @@ var queueNames = [
   'jobs-reanchor'
   'jobs-training'
   'jobs-media'
+  'jobs-playback'
   'jobs-tracking-poison'
   'jobs-reanchor-poison'
   'jobs-training-poison'
   'jobs-media-poison'
+  'jobs-playback-poison'
 ]
 
 resource account 'Microsoft.Storage/storageAccounts@2023-05-01' = {
