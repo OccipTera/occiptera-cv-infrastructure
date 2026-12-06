@@ -225,7 +225,11 @@ module playbackJob 'modules/worker-job.bicep' = {
     blobEndpoint: storage.outputs.blobEndpoint
     apiUrl: workerApiUrl
     apiScope: workerApiScope
-    replicaTimeoutSeconds: 14400
+    // The copy's own limit is 4 hours (playback_copy_timeout_seconds); the job outlives it by 1 hour 10 minutes, so the worker can
+    // read the index, report a timeout and clean up before the platform stops it. At most two copies at once: the cost ceiling is
+    // 2 x $0.432 an hour.
+    maxExecutions: 2
+    replicaTimeoutSeconds: 15600
   }
 }
 
