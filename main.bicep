@@ -204,6 +204,31 @@ module mediaJob 'modules/worker-job.bicep' = {
   }
 }
 
+// Playback copies (#74 stage 3): the same media-worker image on its own queue, so a long copy never holds up probes, quality
+// checks or exports. 4 vCPU and 8 GiB, up to 4 hours per copy. Nothing is queued until PLAYBACK_COPY_ENABLED is turned on.
+module playbackJob 'modules/worker-job.bicep' = {
+  name: 'job-media-playback'
+  params: {
+    name: '${base}-media-playback'
+    location: location
+    environmentId: acaEnv.outputs.environmentId
+    identityId: identities.outputs.workerId
+    identityClientId: identities.outputs.workerClientId
+    image: mediaImage
+    registryServer: acr.outputs.loginServer
+    workloadProfileName: 'Consumption'
+    cpu: '4'
+    memory: '8Gi'
+    queueNames: ['jobs-playback']
+    storageAccountName: storage.outputs.accountName
+    queueEndpoint: storage.outputs.queueEndpoint
+    blobEndpoint: storage.outputs.blobEndpoint
+    apiUrl: workerApiUrl
+    apiScope: workerApiScope
+    replicaTimeoutSeconds: 14400
+  }
+}
+
 module trackingJob 'modules/worker-job.bicep' = if (enableGpuProfile) {
   name: 'job-tracking'
   params: {
