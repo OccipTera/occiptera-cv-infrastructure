@@ -22,6 +22,10 @@ environment (Consumption plus an optional serverless T4 GPU profile), the API co
 job scales from zero on its queues, runs one message per execution (`WORKER_MODE=single`) and calls
 the API back with a token from its managed identity (`WORKER_API_SCOPE`).
 
+The workers' identity holds Storage Queue Data Contributor on each work queue and its poison queue (to
+extend a message while it works and to move a failed one aside), and on the whole account only Storage
+Queue Data Reader (the job scaler) and Storage Blob Data Contributor.
+
 ## Settings store (App Configuration)
 `enableAppConfiguration` (on in `dev.bicepparam`, off in `prod.bicepparam`) creates a Free-tier App
 Configuration store (`modules/appconfig.bicep`), Entra-only with local auth off. The deployment writes
