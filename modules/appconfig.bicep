@@ -1,5 +1,8 @@
 // Azure App Configuration: the environment's settings, read by the services at start-up (local runs now, the containers later).
-// Developer tier (what Azure calls the no-cost tier now; the live store reports it and refuses a change back to free): one store per subscription, 1,000 requests a day, no SLA, so it serves dev only (prod keeps its container env).
+// Free tier: no charge, 1,000 requests a day (a service reads the store once when it starts; a deployment writes one request per
+// value), 10 MB, no SLA, so it serves dev only (prod keeps its container env). The Developer tier is not free: it is billed by the
+// day. Azure refuses to move a store down to Free, so an existing store on a paid tier has to be deleted before the deployment
+// that recreates it (README.md); everything it holds comes from these templates.
 //
 // The deployment writes the values it knows (endpoints, sign-in, CORS, switches) once per service label (api, media-worker, ...),
 // tagged managedBy=bicep; values added by hand in the portal are left alone. Secrets are Key Vault references, never plain values.
@@ -21,7 +24,7 @@ var secretEntries = flatten(map(items(secretUrisByLabel), byLabel => map(items(b
 resource store 'Microsoft.AppConfiguration/configurationStores@2024-05-01' = {
   name: name
   location: location
-  sku: { name: 'developer' }
+  sku: { name: 'free' }
   properties: {
     disableLocalAuth: true
     dataPlaneProxy: {

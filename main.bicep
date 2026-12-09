@@ -7,6 +7,17 @@ targetScope = 'resourceGroup'
 param envName string
 param location string = resourceGroup().location
 param apiImage string
+@description('Fewest API replicas. 0: the API sleeps when nobody calls it, and the first request after that waits for it to start.')
+@minValue(0)
+param apiMinReplicas int = 1
+@description('Most media jobs (probes, quality checks, exports) running at once.')
+@minValue(1)
+param mediaMaxExecutions int = 3
+@description('Most playback copies being made at once.')
+@minValue(1)
+param playbackMaxExecutions int = 2
+@description('Make smaller playback copies of heavy videos (costs compute and storage). Written to the settings store, so it needs enableAppConfiguration.')
+param playbackCopyEnabled bool = false
 @description('Origins allowed for direct browser blob access (SPA hostnames).')
 param corsOrigins array = []
 param storageSku string = 'Standard_LRS'
@@ -31,7 +42,7 @@ param trainingImage string
 param authIssuers array
 param authClientId string
 param authApiAudience string
-@description('An App Configuration store (Free tier) holding the settings of this environment under the label envName, for local runs. One Free store per subscription: on in dev only.')
+@description('An App Configuration store (Free tier) holding the settings of this environment, one set per service label. The Free tier has no SLA and allows 1,000 requests a day: on in dev only.')
 param enableAppConfiguration bool = false
 @description('Monthly cost budget for this resource group, in the subscription currency. 0 creates none.')
 param budgetAmount int = 0
@@ -126,7 +137,8 @@ module api 'modules/api-app.bicep' = {
     identityClientId: identities.outputs.apiClientId
     image: apiImage
     registryServer: acr.outputs.loginServer
-    // Without Redis the in-memory streams only work inside one process, so there is exactly one API replica.
+    minReplicas: apiMinReplicas
+    // Without Redis the in-memory streams only work inside one process, so there is never more than one API replica.
     maxReplicas: enableRedis ? 3 : 1
     secrets: concat(enableRedis ? [
       { name: 'redis-key', keyVaultUrl: keyvault.outputs.redisKeySecretUri, identity: identities.outputs.apiId }
@@ -200,12 +212,13 @@ module mediaJob 'modules/worker-job.bicep' = {
     blobEndpoint: storage.outputs.blobEndpoint
     apiUrl: workerApiUrl
     apiScope: workerApiScope
+    maxExecutions: mediaMaxExecutions
     replicaTimeoutSeconds: 3600
   }
 }
 
 // Playback copies (#74 stage 3): the same media-worker image on its own queue, so a long copy never holds up probes, quality
-// checks or exports. 4 vCPU and 8 GiB, up to 4 hours per copy. Nothing is queued until PLAYBACK_COPY_ENABLED is turned on.
+// checks or exports. 4 vCPU and 8 GiB, up to 4 hours per copy. Nothing is queued unless PLAYBACK_COPY_ENABLED is on (playbackCopyEnabled).
 module playbackJob 'modules/worker-job.bicep' = {
   name: 'job-media-playback'
   params: {
@@ -226,9 +239,9 @@ module playbackJob 'modules/worker-job.bicep' = {
     apiUrl: workerApiUrl
     apiScope: workerApiScope
     // The copy's own limit is 4 hours (playback_copy_timeout_seconds); the job outlives it by 1 hour 10 minutes, so the worker can
-    // read the index, report a timeout and clean up before the platform stops it. At most two copies at once: the cost ceiling is
-    // 2 x $0.432 an hour.
-    maxExecutions: 2
+    // read the index, report a timeout and clean up before the platform stops it. Each copy running costs up to $0.432 an hour
+    // (two at once unless the parameter file says otherwise).
+    maxExecutions: playbackMaxExecutions
     replicaTimeoutSeconds: 15600
   }
 }
@@ -306,6 +319,7 @@ var appConfigApi = union({
   AUTH_API_AUDIENCE: authApiAudience
   AUTH_REQUIRE_PRODUCTION: 'true'
   API_DOCS_ENABLED: 'false'
+  PLAYBACK_COPY_ENABLED: playbackCopyEnabled ? 'true' : 'false'
 }, enableRedis ? {
   CACHE_ENABLED: 'true'
   REALTIME_BACKEND: 'redis'

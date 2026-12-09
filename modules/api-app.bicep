@@ -1,4 +1,5 @@
-// API container app: external HTTPS ingress, managed identity, min 1 replica (SSE).
+// API container app: external HTTPS ingress, managed identity. One replica always runs unless minReplicas is 0 (dev): then it
+// sleeps when nobody calls it, and an open live stream (SSE) keeps it awake.
 param name string
 param location string
 param environmentId string
