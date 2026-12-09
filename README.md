@@ -58,7 +58,8 @@ subscription. It has no soft delete.
 Azure does not move a store down to Free: a deployment that tries fails on the `appconfig` module and leaves the
 store as it is. The store has to be deleted, and the next deployment recreates it with the same name. A what-if or
 `az deployment group validate` does not catch this: both accept the change. While there is no store, an API replica
-cannot start, so delete it only when the deployment can run straight after.
+cannot start, so delete it only when the deployment can run straight after. Merging to `development` deploys at
+once, so delete the store just before merging.
 
 1. Look for values the templates do not write (they would be lost; put them in the templates first):
    `az appconfig kv list --endpoint https://<store>.azconfig.io --auth-mode login --all --query "[?tags.managedBy!='bicep'].{key:key,label:label}" -o table`
@@ -83,7 +84,9 @@ cannot start, so delete it only when the deployment can run straight after.
 After each dev deployment the workflow runs `scripts/prune_registry.py --delete`. It keeps the 5 newest images of
 `cvf-api` and `cvf-worker-media`, the newest of `cvf-worker-tracking` and `cvf-worker-training`, every image a
 container app (any active revision) or a job refers to, and the parts of every image it keeps. Other repositories
-are left alone. If it cannot read what is in use it deletes nothing and the run fails. It refuses any environment
+are left alone, and so is anything locked (a manifest, a tag or a repository). If it cannot read what is in use, or
+the API app does not run an image from the registry, it deletes nothing and the run fails. Just before deleting it
+reads again, and spares what has since been tagged or deployed. It refuses any environment
 but dev. A removed image cannot be deployed again: to go back that far, build it again from its commit.
 
 To see what it would remove, changing nothing:

@@ -154,7 +154,8 @@ def test_image_references_are_read(text, expected):
 class FakeAz:
     """Eight API images (v0 the newest); the app runs v0, its old revision v6, and a job v7."""
 
-    def __init__(self, fail_on=None, apps=None, jobs=None):
+    def __init__(self, fail_on=None, apps=None, jobs=None, revision_tag="v6"):
+        self.revision_tag = revision_tag
         self.calls = []
         self.deleted = []
         self.fail_on = fail_on
@@ -174,12 +175,14 @@ class FakeAz:
             return json.dumps({"loginServer": SERVER})
         if command.startswith("acr repository list "):
             return json.dumps(["cvf-api", "someone-elses"])
+        if command.startswith("acr repository show "):
+            return json.dumps({"changeableAttributes": {"deleteEnabled": True, "writeEnabled": True}})
         if command.startswith("containerapp list "):
             return json.dumps(self.apps)
         if command.startswith("containerapp job list "):
             return json.dumps(self.jobs)
         if command.startswith("containerapp revision list "):
-            return json.dumps([self._resource("cvf-dev-api--1", "v6")])
+            return json.dumps([self._resource("cvf-dev-api--1", self.revision_tag)])
         stamp = lambda i: f"2026-11-{28 - i:02d}T10:00:00.1234567Z"  # noqa: E731
         if command.startswith("acr manifest list-metadata "):
             return json.dumps(
@@ -223,7 +226,7 @@ def test_repositories_it_does_not_know_are_never_read_or_deleted():
 @pytest.mark.parametrize(
     "failing",
     ["acr show ", "acr repository list ", "containerapp list ", "containerapp job list ", "containerapp revision list ",
-     "acr manifest list-metadata ", "acr repository show-tags "],
+     "acr repository show ", "acr manifest list-metadata ", "acr repository show-tags "],
 )
 def test_when_anything_cannot_be_read_nothing_is_deleted(failing):
     az = FakeAz(fail_on=failing)
@@ -272,6 +275,158 @@ def test_it_refuses_anything_but_dev_before_calling_azure(environment, registry)
     args = ["--environment", environment, "--registry", registry, "--resource-group", "g", "--delete"]
     assert prune_registry.main(args, az=az) == 2
     assert az.calls == []
+
+
+def altered(prefix, change, from_read=1):
+    """A FakeAz whose answers to ``prefix`` go through ``change``, from the ``from_read``-th time it is asked."""
+
+    class Altered(FakeAz):
+        asked = 0
+
+        def __call__(self, *args):
+            output = super().__call__(*args)
+            if " ".join(args).startswith(prefix):
+                self.asked += 1
+                if self.asked >= from_read:
+                    return change(output)
+            return output
+
+    return Altered()
+
+
+def edit(function):
+    def change(output):
+        data = json.loads(output)
+        function(data)
+        return json.dumps(data)
+
+    return change
+
+
+def three_to_delete():
+    """Only v0 is in use, so v5, v6 and v7 are to go."""
+    return FakeAz(jobs=[], revision_tag="v0")
+
+
+def test_a_delete_that_fails_stops_the_run():
+    az = three_to_delete()
+
+    def failing(*args):
+        if args[:3] == ("acr", "repository", "delete"):
+            az.calls.append(" ".join(args))
+            raise PruneError("az acr repository delete failed: denied")
+        return az(*args)
+
+    assert prune_registry.main([*ARGS, "--delete"], az=failing) == 1
+    assert sum(call.startswith("acr repository delete ") for call in az.calls) == 1
+
+
+@pytest.mark.parametrize("message", ["MANIFEST_UNKNOWN: manifest tagged by x is not found", "Error: manifest unknown"])
+def test_a_manifest_that_is_already_gone_does_not_stop_the_run(message):
+    az = three_to_delete()
+    tried = []
+
+    def gone(*args):
+        if args[:3] == ("acr", "repository", "delete"):
+            tried.append(args)
+            raise PruneError(f"az acr repository delete failed: {message}")
+        return az(*args)
+
+    assert prune_registry.main([*ARGS, "--delete"], az=gone) == 0
+    assert len(tried) == 3
+
+
+@pytest.mark.parametrize("attribute", ["deleteEnabled", "writeEnabled"])
+@pytest.mark.parametrize("level", ["acr manifest list-metadata ", "acr repository show-tags "])
+def test_a_lock_on_a_manifest_or_on_its_tag_keeps_it(level, attribute):
+    az = altered(level, edit(lambda items: items[5].update(changeableAttributes={attribute: False})))
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 0
+    assert az.deleted == []  # v5 is the only one nothing else keeps
+
+
+@pytest.mark.parametrize("attribute", ["deleteEnabled", "writeEnabled"])
+def test_a_locked_repository_is_left_whole(attribute):
+    az = altered("acr repository show ", edit(lambda repo: repo.update(changeableAttributes={attribute: False})))
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 0
+    assert az.deleted == []
+
+
+def test_an_image_that_comes_into_use_after_the_plan_is_spared(capsys):
+    # The second reading of the jobs finds one that now runs v5.
+    az = altered("containerapp job list ", edit(lambda jobs: jobs.append(FakeAz._resource("new", "v5"))), from_read=2)
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 0
+    assert az.deleted == []
+    assert "spared cvf-api@sha256:5" in capsys.readouterr().out
+
+
+def test_an_image_that_gains_a_tag_after_the_plan_is_spared():
+    # An identical build is pushed again: the old manifest gets a new tag, still with its old times in the listing.
+    az = altered("acr manifest list-metadata ", edit(lambda items: items[5]["tags"].append("new")), from_read=2)
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 0
+    assert az.deleted == []
+
+
+def test_a_spared_index_keeps_its_parts():
+    index = image("sha256:index", 10, "v1", children=["sha256:part"])
+    part = image("sha256:part", 10)
+    retagged = image("sha256:index", 10, "v1", "again", children=["sha256:part"])
+    assert prune_registry.still_doomed([index, part], [retagged, part], [retagged, part]) == []
+
+
+def test_nothing_is_added_to_the_plan_by_the_second_reading():
+    old, other = image("sha256:old", 10, "v1"), image("sha256:other", 9, "v2")
+    assert prune_registry.still_doomed([old], [old, other], [old, other]) == [old]
+
+
+def test_a_second_reading_that_fails_deletes_nothing():
+    az = altered("containerapp list ", lambda output: "", from_read=2)
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 1
+    assert az.deleted == []
+
+
+@pytest.mark.parametrize(
+    "image_of_the_api",
+    ["mcr.microsoft.com/azuredocs/containerapps-helloworld:latest", "otherregistry.azurecr.io/cvf-api:v0"],
+)
+def test_an_api_app_that_does_not_run_from_this_registry_deletes_nothing(image_of_the_api, capsys):
+    api = {"name": "cvf-dev-api", "properties": {"template": {"containers": [{"image": image_of_the_api}]}}}
+    az = FakeAz(apps=[api])  # the job still refers to the registry
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 1
+    assert az.deleted == []
+    assert "does not run an image from" in capsys.readouterr().err
+
+
+def test_a_missing_api_app_deletes_nothing():
+    az = FakeAz(apps=[])
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 1
+    assert az.deleted == []
+
+
+def test_an_empty_registry_is_not_an_error():
+    az = altered("acr repository list ", lambda output: "[]")
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 0
+    assert az.deleted == []
+
+
+def test_a_repository_in_use_but_not_in_the_registry_deletes_nothing(capsys):
+    job = {"name": "j", "properties": {"template": {"containers": [{"image": f"{SERVER}/cvf-worker-media:v0"}]}}}
+    az = FakeAz(jobs=[job])
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 1
+    assert az.deleted == []
+    assert "in use but not in the registry: cvf-worker-media" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("output", ["", "WARNING: something went wrong"])
+@pytest.mark.parametrize(
+    "command",
+    ["acr show ", "acr repository list ", "containerapp list ", "containerapp job list ", "containerapp revision list ",
+     "acr repository show ", "acr manifest list-metadata ", "acr repository show-tags "],
+)
+def test_an_empty_or_unreadable_answer_deletes_nothing(command, output, capsys):
+    az = altered(command, lambda _: output)
+    assert prune_registry.main([*ARGS, "--delete"], az=az) == 1
+    assert az.deleted == []
+    assert "did not return JSON" in capsys.readouterr().err
 
 
 def test_the_dev_repositories_keep_what_was_agreed():
