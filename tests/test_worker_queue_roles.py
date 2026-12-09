@@ -75,3 +75,5 @@ def test_the_worker_holds_no_queue_write_role_on_the_whole_account():
     assert len(account_blocks) == 1
     assert "for role in workerRoles: {" in account_blocks[0]
     assert len(_worker_assignments()) == 2
+    # Counted in the whole module too, so a single (non-loop) assignment cannot slip in beside them.
+    assert _storage().count("principalId: workerPrincipalId") == 2
