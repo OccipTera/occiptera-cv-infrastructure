@@ -1,8 +1,9 @@
 // A queue-driven worker as a Container Apps Job: it scales from zero when a message is waiting and back to zero when the
 // queue is empty. One execution handles one message (WORKER_MODE=single), then exits.
 //
-// The job's managed identity reads the queues and the blobs, and presents an Entra token to the API (WORKER_API_SCOPE);
-// the API only accepts that token if the identity has been given the API app's `Worker` role (see infra/README.md).
+// The job's managed identity works its queues (modules/storage.bicep grants it, queue by queue) and the blobs, and presents
+// an Entra token to the API (WORKER_API_SCOPE); the API only accepts that token if the identity has been given the API app's
+// `Worker` role (see infra/README.md).
 param name string
 param location string
 param environmentId string

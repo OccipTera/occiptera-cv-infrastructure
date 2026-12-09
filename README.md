@@ -22,6 +22,19 @@ environment (Consumption plus an optional serverless T4 GPU profile), the API co
 job scales from zero on its queues, runs one message per execution (`WORKER_MODE=single`) and calls
 the API back with a token from its managed identity (`WORKER_API_SCOPE`).
 
+The workers' identity holds Storage Queue Data Contributor on each work queue and its poison queue (to
+extend a message while it works and to move a failed one aside), and on the whole account only Storage
+Queue Data Reader (the job scaler) and Storage Blob Data Contributor.
+
+An environment deployed before this held Storage Queue Data Message Processor on the whole account. A deployment
+does not remove a role assignment, so remove that one once, after the deployment has succeeded and the new
+assignments have had about ten minutes to apply (in Git Bash, put `MSYS_NO_PATHCONV=1` in front of the last command):
+
+```
+az role assignment list --assignee <worker identity principal id> --role "Storage Queue Data Message Processor" --all --query "[].id" -o tsv
+az role assignment delete --ids <that id>
+```
+
 ## Settings store (App Configuration)
 `enableAppConfiguration` (on in `dev.bicepparam`, off in `prod.bicepparam`) creates a Free-tier App
 Configuration store (`modules/appconfig.bicep`), Entra-only with local auth off. The deployment writes
