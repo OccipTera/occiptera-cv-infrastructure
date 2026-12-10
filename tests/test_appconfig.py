@@ -41,7 +41,8 @@ SECRET_KEY = re.compile(r"(_SECRET|_KEY|_PASSWORD|_TOKEN|CONNECTION_STRING)$")
 EXPECTED_LABELS = {"api", "media-worker", "tracking-worker", "training-worker"}
 
 # Plain keys of the api set that are not an env name of the API container in main.bicep yet: the new
-# storage auth modes, the cleared connection strings, BLOB_PUBLIC_ACCOUNT_URL and REALTIME_BACKEND.
+# storage auth modes, the cleared connection strings, BLOB_PUBLIC_ACCOUNT_URL, REALTIME_BACKEND and the
+# PLAYBACK_COPY_ENABLED switch.
 # A new key must be added here deliberately, so nothing slips into the store unseen.
 API_KEYS_NOT_IN_THE_CONTAINER_ENV_YET = {
     "AZURE_TABLE_AUTH_MODE",
@@ -51,6 +52,7 @@ API_KEYS_NOT_IN_THE_CONTAINER_ENV_YET = {
     "AZURE_QUEUE_CONNECTION_STRING",
     "BLOB_PUBLIC_ACCOUNT_URL",
     "REALTIME_BACKEND",
+    "PLAYBACK_COPY_ENABLED",
 }
 
 
@@ -98,7 +100,7 @@ def _label_names(main: str, var: str = "appConfigValues") -> set[str]:
 
 def test_the_store_is_free_tier_with_local_auth_off():
     text = _read(ROOT / "modules" / "appconfig.bicep")
-    assert re.search(r"sku: \{ name: 'developer' \}", text), "the store must be the developer sku (the no-cost tier; a live store cannot go back to free)"
+    assert re.search(r"sku: \{ name: 'free' \}", text), "the store must be the free sku (the developer sku is billed by the day)"
     assert "disableLocalAuth: true" in text, "the store must be Entra-only (no access keys)"
     assert "'Pass-through'" in text, "the deployment writes key-values as its own identity (Pass-through)"
 
@@ -202,6 +204,14 @@ def test_dev_turns_the_store_on_and_prod_does_not():
     prod = _read(ROOT / "parameters" / "prod.bicepparam")
     match = re.search(r"param enableAppConfiguration = (\S+)", prod)
     assert match is None or match.group(1) == "false", "prod.bicepparam must not enable the store"
+
+
+def test_the_playback_copy_switch_is_in_the_template_and_on_in_dev_only():
+    main = _read(ROOT / "main.bicep")
+    assert _object_items(main, "appConfigApi")["PLAYBACK_COPY_ENABLED"] == "playbackCopyEnabled ? 'true' : 'false'"
+    assert re.search(r"^param playbackCopyEnabled bool = false$", main, flags=re.M), "off unless a parameter file turns it on"
+    assert re.search(r"^param playbackCopyEnabled = true$", _read(ROOT / "parameters" / "dev.bicepparam"), flags=re.M)
+    assert "playbackCopyEnabled" not in _read(ROOT / "parameters" / "prod.bicepparam")
 
 
 def test_every_cors_origin_is_one_url():

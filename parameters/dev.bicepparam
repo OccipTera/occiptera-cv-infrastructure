@@ -4,6 +4,13 @@ param envName = 'dev'
 // The deploy workflow sets API_IMAGE, MEDIA_IMAGE, TRACKING_IMAGE and TRAINING_IMAGE; without them (the first deployment,
 // before any image is pushed) the apps start with a placeholder image.
 param apiImage = readEnvironmentVariable('API_IMAGE', 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest')
+// Dev is idle most of the time: the API sleeps when nobody calls it (the first request after that waits for it to start), and
+// it is not billed while asleep. A running connector or an open browser tab keeps it awake.
+param apiMinReplicas = 0
+// One job at a time of each kind, so a worker that crashes at start-up costs less.
+param mediaMaxExecutions = 1
+param playbackMaxExecutions = 1
+param playbackCopyEnabled = true
 // One origin per item: the storage CORS rule takes each item as one origin. localhost:5173 is the web app run locally against dev.
 param corsOrigins = ['https://victorious-sky-0b838320f.8.azurestaticapps.net', 'http://localhost:5173']
 param storageSku = 'Standard_LRS'
@@ -27,7 +34,7 @@ param budgetStartDate = '2026-11-01'
 // Run work on users' own machines (the connector API, run tokens, the private bundle container). Needs the GitHub secret RUN_TOKEN_SIGNING_KEY in
 // the dev environment BEFORE this is deployed (at least 32 random bytes, for example: openssl rand -base64 48).
 param enableMachines = true
-// The settings store for local runs against dev (workspace profiles dev and dev-remote). Free tier: one per subscription.
+// The settings store: the deployed API reads it, and so do local runs against dev (workspace profiles dev and dev-remote). Free tier.
 param enableAppConfiguration = true
 param runTokenSigningKey = readEnvironmentVariable('RUN_TOKEN_SIGNING_KEY', '')
 // Signs the video playback tickets. Needs the GitHub secret VIDEO_TICKET_SECRET in this environment (at least 32 random bytes,

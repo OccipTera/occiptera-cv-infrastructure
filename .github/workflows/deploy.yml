@@ -4,10 +4,11 @@ name: Deploy infrastructure
 # Creates or updates the Azure resources. It never changes what runs in them: before every deployment it reads the images
 # that are live (the services deploy those themselves) and hands them to the templates, so an infrastructure change cannot
 # roll a service back to a placeholder. The services have their own pipelines.
+# After a dev deployment it also removes old images from the dev registry (scripts/prune_registry.py), never one in use.
 on:
   push:
     branches: [development]
-    paths: ["main.bicep", "modules/**", "parameters/**", ".github/workflows/deploy.yml"]
+    paths: ["main.bicep", "modules/**", "parameters/**", "scripts/prune_registry.py", ".github/workflows/deploy.yml"]
   workflow_dispatch:
     inputs:
       environment:
@@ -82,6 +83,14 @@ jobs:
         run: |
           az deployment group create --name "infra-${{ github.run_number }}" --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --template-file main.bicep --parameters "parameters/${ENVIRONMENT}.bicepparam"
+      - name: Remove old images from the dev registry
+        # Dev only; the script refuses anything else too. It runs after the deployment, so the images the apps and jobs use are
+        # the ones they have now, and it deletes nothing when it cannot read them.
+        if: env.ENVIRONMENT == 'dev'
+        env:
+          REGISTRY: ${{ vars.ACR_NAME }}
+          GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+        run: python3 scripts/prune_registry.py --environment "$ENVIRONMENT" --registry "$REGISTRY" --resource-group "$GROUP" --delete
       - name: Where things are
         run: |
           out() { az deployment group show --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" --name "infra-${{ github.run_number }}" --query "properties.outputs.$1.value" -o tsv; }

@@ -10,6 +10,7 @@ pipelines every other repository reuses, and the scripts that make the deploymen
 | `.github/workflows/python-ci.yml`, `build-image.yml`, `deploy-app.yml` | Reusable workflows the other repositories call as `OccipTera/occiptera-cv-infrastructure/.github/workflows/<file>@v1` |
 | `scripts/setup-deploy-identities.sh` | One deployment identity per repository per environment (federated credential, no secret), each allowed to touch only what that repository deploys |
 | `scripts/setup-local-dev.sh` | Access for services you run on your own machine against dev: a service principal for your containers with the API's Worker role, and for it and for you the storage data roles, App Configuration Data Reader and Key Vault Secrets User; with `--queue-prefix` your own work queues; with `--env-file` the secrets file with the store's address and a generated `WORKER_SHARED_SECRET`. Run again to reuse it; it creates a secret only with `--env-file` |
+| `scripts/prune_registry.py` | Removes old images from the dev registry; the deploy workflow runs it after each dev deployment (see [Registry pruning](#registry-pruning-dev)). Without `--delete` it only says what it would remove |
 | `scripts/set-environment-variables.sh` | Sets the GitHub Environment variables every repository's pipeline reads |
 | `tests/` | Checks the workflows and the templates agree with each other |
 
@@ -42,10 +43,56 @@ one set of the environment's values per service label — `api`, `media-worker`,
 `training-worker` — tagged `managedBy=bicep`; a service reads its label plus the unlabelled keys,
 which are shared and added by hand in the portal. An empty value clears a default of the service's
 own settings file (the emulator connection strings). Secrets are Key Vault references, never plain
-values. The containers do not read the store yet: their `env` stays the source until it is switched
-over. One-time step: run `scripts/setup-deploy-identities.sh` again so the deploy identity gets App
+values. In dev the API reads the store when it starts; the workers do not yet, and their `env` stays
+their source until they are switched over. `PLAYBACK_COPY_ENABLED` is written from the parameter `playbackCopyEnabled`
+(on in dev), so change it there: a value edited in the portal is overwritten by the next deployment.
+One-time step: run `scripts/setup-deploy-identities.sh` again so the deploy identity gets App
 Configuration Data Owner. `scripts/setup-local-dev.sh` grants a developer App Configuration Data
 Reader and, with `--env-file`, writes the store's address to the secrets file.
+
+The Free tier costs nothing and allows 1,000 requests a day (resetting at midnight UTC; a service reads the store
+once when it starts, and a deployment writes one request per value), 10 MB, and three Free stores per region in a
+subscription. It has no soft delete.
+
+### Moving an existing store to the Free tier
+Azure does not move a store down to Free: a deployment that tries fails on the `appconfig` module and leaves the
+store as it is. The store has to be deleted, and the next deployment recreates it with the same name. A what-if or
+`az deployment group validate` does not catch this: both accept the change. While there is no store, an API replica
+cannot start, so delete it only when the deployment can run straight after. Merging to `development` deploys at
+once, so delete the store just before merging.
+
+1. Look for values the templates do not write (they would be lost; put them in the templates first):
+   `az appconfig kv list --endpoint https://<store>.azconfig.io --auth-mode login --all --query "[?tags.managedBy!='bicep'].{key:key,label:label}" -o table`
+   and for role assignments made by hand on the store:
+   `az role assignment list --scope <store resource id> --query "[].{role:roleDefinitionName,who:principalName}" -o table`.
+2. `az appconfig delete -n <store> -g <group> --yes`. A Developer store is gone at once and its name is free. (A store
+   with soft delete, Standard or Premium, also needs `az appconfig purge -n <store> --yes` before the name can be used.)
+3. Run the `Deploy infrastructure` workflow.
+4. Run `scripts/setup-local-dev.sh dev <group>` again (without `--env-file`: the store's address and your secrets file
+   stay as they are), and grant again any other role you had added by hand.
+
+## What dev costs while idle
+`dev.bicepparam` keeps the fixed cost down; `prod.bicepparam` leaves these at their defaults.
+
+| Parameter | Default | Dev | Effect in dev |
+|---|---|---|---|
+| `apiMinReplicas` | 1 | 0 | The API sleeps when nobody calls it and is not billed then; the first request afterwards waits for it to start. A running connector or an open browser tab keeps it awake, at the active rate |
+| `mediaMaxExecutions` | 3 | 1 | Uploads are checked one after another |
+| `playbackMaxExecutions` | 2 | 1 | One playback copy at a time |
+
+### Registry pruning (dev)
+After each dev deployment the workflow runs `scripts/prune_registry.py --delete`. It keeps the 5 newest images of
+`cvf-api` and `cvf-worker-media`, the newest of `cvf-worker-tracking` and `cvf-worker-training`, every image a
+container app (any active revision) or a job refers to, and the parts of every image it keeps. Other repositories
+are left alone, and so is anything locked (a manifest, a tag or a repository). If it cannot read what is in use, or
+the API app does not run an image from the registry, it deletes nothing and the run fails. Just before deleting it
+reads again, and spares what has since been tagged or deployed. It refuses any environment
+but dev. A removed image cannot be deployed again: to go back that far, build it again from its commit.
+
+To see what it would remove, changing nothing:
+```
+python scripts/prune_registry.py --environment dev --registry <name> --resource-group <group>
+```
 
 ## Check
 ```
