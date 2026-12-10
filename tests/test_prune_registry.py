@@ -336,6 +336,24 @@ def test_a_manifest_that_is_already_gone_does_not_stop_the_run(message):
     assert len(tried) == 3
 
 
+def test_a_part_the_registry_removed_with_its_index_does_not_stop_the_run():
+    az = three_to_delete()
+    tried = []
+
+    def gone(*args):
+        if args[:3] == ("acr", "repository", "delete"):
+            tried.append(args)
+            digest = args[args.index("--image") + 1].split("@")[1]
+            raise PruneError(
+                f"az acr repository delete failed: ERROR: 2026-12-10 00:21:34.943852 Error: manifest {digest} is not found. "
+                "Correlation ID: 40ec5cf1-97c7-45ce-a977-b90c8d546dbb."
+            )
+        return az(*args)
+
+    assert prune_registry.main([*ARGS, "--delete"], az=gone) == 0
+    assert len(tried) == 3
+
+
 @pytest.mark.parametrize("attribute", ["deleteEnabled", "writeEnabled"])
 @pytest.mark.parametrize("level", ["acr manifest list-metadata ", "acr repository show-tags "])
 def test_a_lock_on_a_manifest_or_on_its_tag_keeps_it(level, attribute):

@@ -233,7 +233,9 @@ def delete_manifest(az, registry: str, repository: str, digest: str) -> None:
         az("acr", "repository", "delete", "-n", registry, "--image", f"{repository}@{digest}", "--yes")
     except PruneError as error:
         # The registry may already have removed a part together with its index.
-        if "MANIFEST_UNKNOWN" not in str(error) and "manifest unknown" not in str(error).lower():
+        message = str(error).lower()
+        gone = ("manifest_unknown", "manifest unknown", f"manifest {digest} is not found")
+        if not any(sign in message for sign in gone):
             raise
 
 
