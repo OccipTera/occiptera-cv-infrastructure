@@ -8,7 +8,7 @@
 #   occiptera-cv-infrastructure  Contributor + User Access Administrator + App Configuration Data Owner on the resource group
 #                                (it owns the templates and writes the settings store's key-values)
 #   occiptera-cv-api             Contributor on the API app only, AcrPush on the registry
-#   occiptera-cv-media-worker    Contributor on the media job only, AcrPush on the registry
+#   occiptera-cv-media-worker    Contributor on the media and media playback jobs only (both run its image), AcrPush on the registry
 #   occiptera-cv-tracking-worker Contributor on the tracking job only, AcrPush on the registry
 #   occiptera-cv-training-worker Contributor on the training job only, AcrPush on the registry
 #   occiptera-cv-ui              Contributor on the web app's Static Web App only
@@ -60,22 +60,32 @@ grant "User Access Administrator" "$GROUP_ID"
 grant "App Configuration Data Owner" "$GROUP_ID"
 echo "occiptera-cv-infrastructure AZURE_CLIENT_ID=$CLIENT"
 
+# deploy_to <repo> <resource type> <resource>...: Contributor on each of the resources that exist, AcrPush on the registry.
 deploy_to() {
-  local repo="$1" resource="$2" type="$3"
-  if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "$resource" --resource-type "$type" -o none 2>/dev/null; then
-    echo "skipped $repo: $resource does not exist in $GROUP yet (for the GPU workers: enableGpuProfile is off); run again after the infrastructure creates it"
-    return 0
-  fi
+  local repo="$1" type="$2" resource
+  local found=()
+  shift 2
+  for resource in "$@"; do
+    if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "$resource" --resource-type "$type" -o none 2>/dev/null; then
+      echo "skipped $repo: $resource does not exist in $GROUP yet (for the GPU workers: enableGpuProfile is off); run again after the infrastructure creates it"
+    else
+      found+=("$resource")
+    fi
+  done
+  # Nothing to grant: return before any grant, since PRINCIPAL still names the previous repository's identity.
+  [ "${#found[@]}" -gt 0 ] || return 0
   identity "$repo"
-  grant Contributor "$(resource_id "$resource" "$type")"
+  for resource in "${found[@]}"; do
+    grant Contributor "$(resource_id "$resource" "$type")"
+  done
   grant AcrPush "$REGISTRY_ID"
   echo "$repo AZURE_CLIENT_ID=$CLIENT"
 }
 
-deploy_to occiptera-cv-api "${BASE}-api" Microsoft.App/containerApps
-deploy_to occiptera-cv-media-worker "${BASE}-media" Microsoft.App/jobs
-deploy_to occiptera-cv-tracking-worker "${BASE}-tracking" Microsoft.App/jobs
-deploy_to occiptera-cv-training-worker "${BASE}-training" Microsoft.App/jobs
+deploy_to occiptera-cv-api Microsoft.App/containerApps "${BASE}-api"
+deploy_to occiptera-cv-media-worker Microsoft.App/jobs "${BASE}-media" "${BASE}-media-playback"
+deploy_to occiptera-cv-tracking-worker Microsoft.App/jobs "${BASE}-tracking"
+deploy_to occiptera-cv-training-worker Microsoft.App/jobs "${BASE}-training"
 
 identity occiptera-cv-ui
 grant Contributor "$(resource_id "${BASE}-spa" Microsoft.Web/staticSites)"
