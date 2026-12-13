@@ -61,7 +61,13 @@ def test_the_site_is_off_unless_the_environment_turns_it_on():
     assert re.search(r"^param enableSite bool = false$", _read(ROOT / "main.bicep"), flags=re.M)
     assert re.search(r"^module site 'modules/swa.bicep' = if \(enableSite\) \{$", _read(ROOT / "main.bicep"), flags=re.M)
     assert re.search(r"^param enableSite = true$", _read(ROOT / "parameters" / "dev.bicepparam"), flags=re.M)
-    assert not re.search(r"^param enableSite = true$", _read(ROOT / "parameters" / "prod.bicepparam"), flags=re.M)
+    assert not re.search(r"^param enableSite\s*=\s*true\b", _read(ROOT / "parameters" / "prod.bicepparam"), flags=re.M)
+
+
+def test_the_site_app_is_the_one_the_scripts_name_and_stays_free():
+    block = re.search(r"^module site .*?^\}", _read(ROOT / "main.bicep"), flags=re.M | re.S)
+    assert block and "params: { name: '${base}-site' }" in block.group(0)
+    assert "sku: { name: 'Free', tier: 'Free' }" in _read(ROOT / "modules" / "swa.bicep")
 
 
 def test_media_worker_may_update_every_job_that_runs_its_image():

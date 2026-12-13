@@ -21,7 +21,7 @@ REGISTRY="$(az acr list -g "$GROUP" --query '[0].name' -o tsv)"
 API_URL="https://$(az containerapp show --name "cvf-${ENVIRONMENT}-api" --resource-group "$GROUP" --query properties.configuration.ingress.fqdn -o tsv)"
 STORAGE_ACCOUNT="$(az storage account list --resource-group "$GROUP" --query '[0].name' -o tsv)"
 
-while read -r repo client; do
+while read -r repo client || [ -n "${repo:-}" ]; do
   [ -n "${repo:-}" ] || continue
   # The company site deploys to its own Static Web App; every other repository is told the web app's.
   case "$repo" in
