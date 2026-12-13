@@ -98,5 +98,7 @@ jobs:
             echo "Registry:  $(out registryLoginServer)"
             echo "API:       $(out apiUrl)"
             echo "Web app:   https://$(out spaHostname)"
+            site="$(out siteHostname)"
+            if [ -n "$site" ]; then echo "Site:      https://$site"; fi
             echo "Storage:   $(out storageAccount)"
           } >> "$GITHUB_STEP_SUMMARY"

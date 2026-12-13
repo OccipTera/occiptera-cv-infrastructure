@@ -91,5 +91,14 @@ identity occiptera-cv-ui
 grant Contributor "$(resource_id "${BASE}-spa" Microsoft.Web/staticSites)"
 echo "occiptera-cv-ui AZURE_CLIENT_ID=$CLIENT"
 
+# The company site: only its own Static Web App, and no registry (it has no image). Where it is off there is nothing to grant.
+if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "${BASE}-site" --resource-type Microsoft.Web/staticSites -o none 2>/dev/null; then
+  echo "skipped occiptera-cv-site: ${BASE}-site does not exist in $GROUP yet (enableSite is off); run again after the infrastructure creates it"
+else
+  identity occiptera-cv-site
+  grant Contributor "$(resource_id "${BASE}-site" Microsoft.Web/staticSites)"
+  echo "occiptera-cv-site AZURE_CLIENT_ID=$CLIENT"
+fi
+
 echo "Set AZURE_CLIENT_ID (per repository, from the lines above), AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP,"
 echo "ACR_NAME and SWA_NAME as variables of the '${ENVIRONMENT}' environment in each repository (scripts/set-environment-variables.sh)."

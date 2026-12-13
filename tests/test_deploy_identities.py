@@ -33,6 +33,37 @@ def _granted_to(repo: str) -> set[str]:
     return set(re.findall(r"\$\{BASE\}-([a-z-]+)", call.group(1)))
 
 
+def _site_block() -> str:
+    # The setup script's lines for the company site, from its heading comment to the end of its if.
+    block = re.search(r"^# The company site:.*?^fi$", _read(ROOT / "scripts" / "setup-deploy-identities.sh"), flags=re.M | re.S)
+    assert block, "setup-deploy-identities.sh has no block for the company site"
+    return block.group(0)
+
+
+def test_the_site_identity_may_change_only_the_site_static_web_app():
+    block = _site_block()
+    assert "identity occiptera-cv-site" in block
+    grants = re.findall(r"^\s*grant (.*)$", block, flags=re.M)
+    assert grants == ['Contributor "$(resource_id "${BASE}-site" Microsoft.Web/staticSites)"']
+    assert "AcrPush" not in block and "deploy_to" not in block
+    script = _read(ROOT / "scripts" / "setup-deploy-identities.sh")
+    assert script.count("identity occiptera-cv-site") == 1, "the site's identity is made, and granted, in one place"
+
+
+def test_each_repository_is_told_its_own_static_web_app():
+    script = _read(ROOT / "scripts" / "set-environment-variables.sh")
+    assert re.search(r'^\s*occiptera-cv-site\) SWA="cvf-\$\{ENVIRONMENT\}-site" ;;$', script, flags=re.M)
+    assert re.search(r'^\s*\*\) SWA="cvf-\$\{ENVIRONMENT\}-spa" ;;$', script, flags=re.M)
+    assert script.count("SWA=") == 2, "SWA_NAME is chosen per repository, in the case above only"
+
+
+def test_the_site_is_off_unless_the_environment_turns_it_on():
+    assert re.search(r"^param enableSite bool = false$", _read(ROOT / "main.bicep"), flags=re.M)
+    assert re.search(r"^module site 'modules/swa.bicep' = if \(enableSite\) \{$", _read(ROOT / "main.bicep"), flags=re.M)
+    assert re.search(r"^param enableSite = true$", _read(ROOT / "parameters" / "dev.bicepparam"), flags=re.M)
+    assert not re.search(r"^param enableSite = true$", _read(ROOT / "parameters" / "prod.bicepparam"), flags=re.M)
+
+
 def test_media_worker_may_update_every_job_that_runs_its_image():
     jobs = _jobs_running("mediaImage")
     assert {"media", "media-playback"} <= jobs, f"main.bicep should run the media image in both media jobs, found {jobs}"

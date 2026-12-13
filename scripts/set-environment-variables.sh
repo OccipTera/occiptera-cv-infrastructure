@@ -18,12 +18,16 @@ run() { echo "+ $*"; [ "$DRY" = "--dry-run" ] || "$@"; }
 TENANT="$(az account show --query tenantId -o tsv)"
 SUBSCRIPTION="$(az account show --query id -o tsv)"
 REGISTRY="$(az acr list -g "$GROUP" --query '[0].name' -o tsv)"
-SWA="cvf-${ENVIRONMENT}-spa"
 API_URL="https://$(az containerapp show --name "cvf-${ENVIRONMENT}-api" --resource-group "$GROUP" --query properties.configuration.ingress.fqdn -o tsv)"
 STORAGE_ACCOUNT="$(az storage account list --resource-group "$GROUP" --query '[0].name' -o tsv)"
 
 while read -r repo client; do
   [ -n "${repo:-}" ] || continue
+  # The company site deploys to its own Static Web App; every other repository is told the web app's.
+  case "$repo" in
+    occiptera-cv-site) SWA="cvf-${ENVIRONMENT}-site" ;;
+    *) SWA="cvf-${ENVIRONMENT}-spa" ;;
+  esac
   for pair in "AZURE_CLIENT_ID=$client" "AZURE_TENANT_ID=$TENANT" "AZURE_SUBSCRIPTION_ID=$SUBSCRIPTION" \
               "AZURE_RESOURCE_GROUP=$GROUP" "ACR_NAME=$REGISTRY" "SWA_NAME=$SWA" "API_URL=$API_URL" "STORAGE_ACCOUNT=$STORAGE_ACCOUNT"; do
     run gh variable set "${pair%%=*}" --body "${pair#*=}" --env "$ENVIRONMENT" --repo "${ORG}/${repo}"

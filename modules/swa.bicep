@@ -1,4 +1,4 @@
-// Static Web App (Free) hosting the SPA.
+// A Static Web App (Free) for static files: the web app, and the company site.
 param name string
 @description('Static Web Apps are available in a limited set of regions.')
 param location string = 'eastus2'
