@@ -34,6 +34,8 @@ param budgetStartDate = '2026-11-01'
 // Run work on users' own machines (the connector API, run tokens, the private bundle container). Needs the GitHub secret RUN_TOKEN_SIGNING_KEY in
 // the dev environment BEFORE this is deployed (at least 32 random bytes, for example: openssl rand -base64 48).
 param enableMachines = true
+// A preview of the company site, on its own Static Web App (Free).
+param enableSite = true
 // The settings store: the deployed API reads it, and so do local runs against dev (workspace profiles dev and dev-remote). Free tier.
 param enableAppConfiguration = true
 param runTokenSigningKey = readEnvironmentVariable('RUN_TOKEN_SIGNING_KEY', '')

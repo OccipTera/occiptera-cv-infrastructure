@@ -26,6 +26,8 @@ param enableGpuProfile bool = true
 param enableRedis bool = true
 @description('Let users run work on their own machines (the connector API, run tokens, the private bundle container). Off by default.')
 param enableMachines bool = false
+@description('A second Static Web App (Free) for the company site. Off by default.')
+param enableSite bool = false
 @secure()
 @description('Signs run tokens when enableMachines is on: at least 32 random bytes, passed in by the deployment pipeline (RUN_TOKEN_SIGNING_KEY).')
 param runTokenSigningKey string = ''
@@ -118,6 +120,11 @@ module acaEnv 'modules/aca-env.bicep' = {
 module swa 'modules/swa.bicep' = {
   name: 'swa'
   params: { name: '${base}-spa' }
+}
+
+module site 'modules/swa.bicep' = if (enableSite) {
+  name: 'site'
+  params: { name: '${base}-site' }
 }
 
 var connectorWebUrl = empty(webAppUrl) ? 'https://${swa.outputs.defaultHostname}' : webAppUrl
@@ -387,6 +394,7 @@ module budget 'modules/budget.bicep' = if (budgetAmount > 0 && !empty(budgetCont
 output workerIdentityPrincipalId string = identities.outputs.workerPrincipalId
 output apiUrl string = 'https://${api.outputs.fqdn}'
 output spaHostname string = swa.outputs.defaultHostname
+output siteHostname string = enableSite ? site!.outputs.defaultHostname : ''
 output registryLoginServer string = acr.outputs.loginServer
 output storageAccount string = storage.outputs.accountName
 output appConfigEndpoint string = enableAppConfiguration ? appconfig!.outputs.endpoint : ''

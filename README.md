@@ -18,7 +18,8 @@ pipelines every other repository reuses, and the scripts that make the deploymen
 Monitoring (daily-capped), managed identities, Storage (Tables/Blob/Queues, no account keys), Redis
 (optional; off in `dev`, on in `prod`), Key Vault (RBAC), ACR (identity pulls), a Container Apps
 environment (Consumption plus an optional serverless T4 GPU profile), the API container app
-(`cvf-<env>-api`), a Static Web App (`cvf-<env>-spa`), and the queue-driven worker Jobs: `media`
+(`cvf-<env>-api`), a Static Web App (`cvf-<env>-spa`), with `enableSite` (on in `dev.bicepparam`, off in
+`prod.bicepparam`) a second Free Static Web App for the company site (`cvf-<env>-site`), and the queue-driven worker Jobs: `media`
 (CPU) and `tracking` and `training` (T4 profile, only when `enableGpuProfile` is true). Each worker
 job scales from zero on its queues, runs one message per execution (`WORKER_MODE=single`) and calls
 the API back with a token from its managed identity (`WORKER_API_SCOPE`).
@@ -116,6 +117,11 @@ Environment variables each repository needs: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID
 `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `ACR_NAME`, `SWA_NAME`. The service repositories
 also need the secrets `CORE_TOKEN` (to read the core repository) and `CROSS_REPO_TOKEN` (for the
 cross-repository checks).
+
+Where `enableSite` is on, `occiptera-cv-site` has its own identity, which may change only `cvf-<env>-site` (the
+script skips it while that app does not exist). Create the `<env>` environment in that repository first;
+`set-environment-variables.sh` sets `SWA_NAME` to `cvf-<env>-site` for it and to `cvf-<env>-spa` for the others.
+To set up only the site, give the script an ids file that holds just the `occiptera-cv-site` line.
 
 Before the first deployment fill in `parameters/*.bicepparam`: `authIssuers`, `authClientId`,
 `authApiAudience` (from your Entra app registrations) and `corsOrigins`.
