@@ -40,3 +40,13 @@ def test_old_images_are_pruned_after_a_dev_deployment_only():
     assert "--delete" in pruning[0]["run"]
     # After the deployment, so that the images read as in use are the ones the apps and jobs have now.
     assert names.index(pruning[0]["name"]) > names.index("Deploy")
+
+
+def test_the_playback_job_outlives_its_copy_limit_by_a_short_margin():
+    # #254: a replica that never started working was billed for the whole timeout, so the job must stay short.
+    main = _read("main.bicep")
+    body = re.search(r"^module playbackJob '[^']+' =[^\n]*\{\n(.*?)^\}", main, flags=re.M | re.S).group(1)
+    timeout = int(re.search(r"replicaTimeoutSeconds: (\d+)", body).group(1))
+    copy_limit = int(re.search(r"name: 'PLAYBACK_COPY_TIMEOUT_SECONDS', value: '(\d+)'", body).group(1))
+    assert timeout <= 3600, "a playback job that hangs must not run for hours"
+    assert timeout >= copy_limit + 1200, "the worker needs 20 minutes after the copy limit to report and clean up"
