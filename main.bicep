@@ -225,7 +225,7 @@ module mediaJob 'modules/worker-job.bicep' = {
 }
 
 // Playback copies (#74 stage 3): the same media-worker image on its own queue, so a long copy never holds up probes, quality
-// checks or exports. 4 vCPU and 8 GiB, up to 4 hours per copy. Nothing is queued unless PLAYBACK_COPY_ENABLED is on (playbackCopyEnabled).
+// checks or exports. 4 vCPU and 8 GiB, up to 40 minutes per copy. Nothing is queued unless PLAYBACK_COPY_ENABLED is on (playbackCopyEnabled).
 module playbackJob 'modules/worker-job.bicep' = {
   name: 'job-media-playback'
   params: {
@@ -245,11 +245,15 @@ module playbackJob 'modules/worker-job.bicep' = {
     blobEndpoint: storage.outputs.blobEndpoint
     apiUrl: workerApiUrl
     apiScope: workerApiScope
-    // The copy's own limit is 4 hours (playback_copy_timeout_seconds); the job outlives it by 1 hour 10 minutes, so the worker can
-    // read the index, report a timeout and clean up before the platform stops it. Each copy running costs up to $0.432 an hour
-    // (two at once unless the parameter file says otherwise).
+    // The copy's own limit is 40 minutes (PLAYBACK_COPY_TIMEOUT_SECONDS below); the job outlives it by 20 minutes, so the worker can
+    // read the index, report a timeout and clean up before the platform stops it. The job is short on purpose (#254): a replica that
+    // never starts working was billed for the whole timeout (two of them, 4.3 hours each, cost CA$7.71 in dev). The longest real copy
+    // took 5.5 minutes. Each copy running costs up to $0.432 an hour (two at once unless the parameter file says otherwise).
     maxExecutions: playbackMaxExecutions
-    replicaTimeoutSeconds: 15600
+    replicaTimeoutSeconds: 3600
+    env: [
+      { name: 'PLAYBACK_COPY_TIMEOUT_SECONDS', value: '2400' }
+    ]
   }
 }
 
