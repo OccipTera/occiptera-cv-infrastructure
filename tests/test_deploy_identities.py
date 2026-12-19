@@ -75,3 +75,11 @@ def test_media_worker_may_update_every_job_that_runs_its_image():
     assert {"media", "media-playback"} <= jobs, f"main.bicep should run the media image in both media jobs, found {jobs}"
     missing = jobs - _granted_to("occiptera-cv-media-worker")
     assert not missing, f"setup-deploy-identities.sh does not let the media worker update: {sorted(missing)}"
+
+
+def test_a_worker_gets_its_identity_and_registry_push_even_when_its_job_does_not_exist():
+    script = _read(ROOT / "scripts" / "setup-deploy-identities.sh")
+    body = re.search(r"^deploy_to\(\) \{.*?^\}", script, flags=re.M | re.S).group(0)
+    assert body.index('identity "$repo"') < body.index("for resource in"), "the identity is made before the jobs are looked for"
+    assert "grant AcrPush" in body
+    assert "return 0" not in body, "a missing job must not skip the identity or AcrPush"
