@@ -10,7 +10,7 @@
 #   occiptera-cv-api             Contributor on the API app only, AcrPush on the registry
 #   occiptera-cv-media-worker    Contributor on the media and media playback jobs only (both run its image), AcrPush on the registry
 #   occiptera-cv-tracking-worker Contributor on the tracking job only, AcrPush on the registry
-#   occiptera-cv-training-worker Contributor on the training job only, AcrPush on the registry
+#   occiptera-cv-training-worker Contributor on the training job only (none while the job does not exist), AcrPush on the registry
 #   occiptera-cv-ui              Contributor on the web app's Static Web App only
 #   occiptera-cv-site            Contributor on the site's Static Web App only (when it exists)
 set -euo pipefail
@@ -60,23 +60,19 @@ grant "User Access Administrator" "$GROUP_ID"
 grant "App Configuration Data Owner" "$GROUP_ID"
 echo "occiptera-cv-infrastructure AZURE_CLIENT_ID=$CLIENT"
 
-# deploy_to <repo> <resource type> <resource>...: Contributor on each of the resources that exist, AcrPush on the registry.
+# deploy_to <repo> <resource type> <resource>...: the identity and AcrPush on the registry always, so the repository can push its
+# image; Contributor on each of the resources that exist. A resource that does not exist yet (the GPU jobs, while enableGpuProfile
+# is off) gets no grant: run again after the infrastructure creates it.
 deploy_to() {
   local repo="$1" type="$2" resource
-  local found=()
   shift 2
+  identity "$repo"
   for resource in "$@"; do
     if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "$resource" --resource-type "$type" -o none 2>/dev/null; then
-      echo "skipped $repo: $resource does not exist in $GROUP yet (for the GPU workers: enableGpuProfile is off); run again after the infrastructure creates it"
+      echo "no Contributor for $repo on $resource: it does not exist in $GROUP yet (for the GPU workers: enableGpuProfile is off); run again after the infrastructure creates it"
     else
-      found+=("$resource")
+      grant Contributor "$(resource_id "$resource" "$type")"
     fi
-  done
-  # Nothing to grant: return before any grant, since PRINCIPAL still names the previous repository's identity.
-  [ "${#found[@]}" -gt 0 ] || return 0
-  identity "$repo"
-  for resource in "${found[@]}"; do
-    grant Contributor "$(resource_id "$resource" "$type")"
   done
   grant AcrPush "$REGISTRY_ID"
   echo "$repo AZURE_CLIENT_ID=$CLIENT"
