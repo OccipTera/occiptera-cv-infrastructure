@@ -76,6 +76,12 @@ def _output(command: list[str], *, env: dict[str, str] | None = None) -> str:
     return result.stdout.strip()
 
 
+def _last_line(text: str) -> str:
+    """The last non-empty line of a command's output ('' when there is none)."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
 def download_python(platform: str, cache: Path, base: Path) -> Path:
     """The standalone CPython of ``PBS_RELEASE``, unpacked to ``base/python``; returns the interpreter."""
     triple = "x86_64-pc-windows-msvc" if platform == "win-x64" else "x86_64-unknown-linux-gnu"
@@ -180,11 +186,12 @@ def copy_package_data(src: Path, code: Path, packages: list[str]) -> list[str]:
 def read_facts(py: Path, config, src: Path, role_site: Path) -> tuple[str, str]:
     """The CUDA architectures the PyTorch wheel was built for, and the workloads the role's handlers carry."""
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(src), str(role_site)])}
-    caps = _output([str(py), "-c",
-                    "import torch; print(','.join(sorted({a.split('_')[1][:-1] + '.' + a.split('_')[1][-1] "
-                    "for a in torch.cuda.get_arch_list() if a.startswith('sm_')})))"], env=env)
+    caps = _last_line(_output([str(py), "-c",
+                               "import torch; print(','.join(sorted({a.split('_')[1][:-1] + '.' + a.split('_')[1][-1] "
+                               "for a in torch.cuda.get_arch_list() if a.startswith('sm_')})))"], env=env))
     first = config.code_packages[0]
-    kinds = _output([str(py), "-c", f"from {first}.main import load_handlers; print(','.join(sorted(k.value for k in load_handlers())))"], env=env)
+    # The last non-empty line: anything the worker prints while it is imported must not break the list.
+    kinds = _last_line(_output([str(py), "-c", f"from {first}.main import load_handlers; print(','.join(sorted(k.value for k in load_handlers())))"], env=env))
     if not caps or not kinds:
         raise BuildError("could not read the CUDA architectures or the handled workloads from the build")
     return caps, kinds
