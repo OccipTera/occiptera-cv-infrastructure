@@ -1,0 +1,10 @@
+{
+  "keys": [
+    {
+      "id": "dev-release",
+      "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExyLAlYPdB7oi+YQMvRY2m653YfLm73tFyQ+TvYryUcWtFXpibrPy53QIagHJd3QnJNS0hpr8gbfXD1eIqqH2uQ==",
+      "sha256": "db39b61b6bd68b25533c55b986b26743c33f8fdffcbd644234a3dd55485cee79",
+      "note": "The public half of BUNDLE_SIGNING_KEY in the infrastructure environment dev; the same value the connector embeds (Host/trusted-keys.json). A change to this file is a reviewed pull request: the pipeline signs only with a key listed here."
+    }
+  ]
+}

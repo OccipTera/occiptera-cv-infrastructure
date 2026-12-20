@@ -12,6 +12,7 @@ pipelines every other repository reuses, and the scripts that make the deploymen
 | `scripts/setup-local-dev.sh` | Access for services you run on your own machine against dev: a service principal for your containers with the API's Worker role, and for it and for you the storage data roles, App Configuration Data Reader and Key Vault Secrets User; with `--queue-prefix` your own work queues; with `--env-file` the secrets file with the store's address and a generated `WORKER_SHARED_SECRET`. Run again to reuse it; it creates a secret only with `--env-file` |
 | `scripts/prune_registry.py` | Removes old images from the dev registry; the deploy workflow runs it after each dev deployment (see [Registry pruning](#registry-pruning-dev)). Without `--delete` it only says what it would remove |
 | `scripts/set-environment-variables.sh` | Sets the GitHub Environment variables every repository's pipeline reads |
+| `.github/workflows/publish-bundle.yml`, `scripts/bundle/` | Builds, signs and publishes a worker's runtime bundle and opens the API pull request that pins it (see [Runtime bundles](#runtime-bundles)) |
 | `tests/` | Checks the workflows and the templates agree with each other |
 
 ## What the templates create
@@ -162,3 +163,21 @@ Rotate it when it may have been exposed:
 
 There is one key at a time: tickets already issued (valid for 30 minutes at most) fail once and the player asks for a
 new one.
+
+## Runtime bundles
+
+`publish-bundle.yml` is started by `gh workflow run` (a worker repository's `bundle-v*` tag workflow, or by hand) on the `development` branch. Its inputs are
+all untrusted and are checked before any secret is used (`scripts/bundle/validate_inputs.py`): role `tracking` or `training`, version `X.Y.Z`, core_ref `vX.Y.Z`,
+and for a published run role_ref = the worker's tag `bundle-vX.Y.Z` (the same version) on its `development` branch, with `bundle.yaml` naming the role and
+`requirements_core.txt` pinning core_ref.
+
+| Job | Holds | Does |
+|---|---|---|
+| `guard` | nothing | reads the worker with git only, validates, resolves the tag to a commit |
+| `build` | `contents: read` only (no environment, no secret, no `id-token`) | builds the worker's code into unsigned layer archives |
+| `sign` | environment `dev`: `BUNDLE_SIGNING_KEY`, `BUNDLE_CODE_KEY_MASTER` | this repository's code only: encrypts the code layer, signs the manifest; the key must be in `scripts/bundle/trusted_keys.json` |
+| `publish` | environment `dev`: Azure login (`AZURE_*`, `STORAGE_ACCOUNT`), no signing key | uploads (checks every digest and the signature first) |
+| `pin-api` | environment `dev`: `API_PR_APP_ID`, `API_PR_APP_KEY` (a GitHub App on `occiptera-cv-api` only) | re-reads the manifest from the container, verifies it, edits one block of the API's `bundles.yaml` and opens a pull request; never merges |
+
+`scripts/bundle/trusted_keys.json` lists the public keys the pipeline accepts (the same ones the connector embeds); changing it is a reviewed pull request.
+`build_local.py` still builds and signs on one machine (with a throwaway key); `--stage-only` is the pipeline's build half. `build-bundle.yml` is not used.

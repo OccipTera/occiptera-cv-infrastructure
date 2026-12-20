@@ -84,22 +84,48 @@ def assemble(
     config: BundleConfig, *, version: str, platform: str, base_dir: Path, role_dir: Path, code_dir: Path, out: Path,
     compute_capabilities: list[str], kinds: list[str], mtime: int, signing_key_pem: bytes, code_key: bytes | None = None,
 ) -> dict[str, str]:
-    """Build the layers, encrypt the code layer, write and sign the manifest. Returns the facts the release needs."""
+    """Build the layers, encrypt the code layer, write and sign the manifest. Returns the facts the release needs.
+
+    The two halves are also run apart by the pipeline: ``make_archives`` on the (untrusted) build runner, ``assemble_from_archives`` where the keys are.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        archives = make_archives(config, base_dir=base_dir, role_dir=role_dir, code_dir=code_dir, scratch=Path(scratch), mtime=mtime)
+        return assemble_from_archives(
+            config, version=version, platform=platform, archives=archives, out=out, compute_capabilities=compute_capabilities, kinds=kinds,
+            signing_key_pem=signing_key_pem, code_key=code_key,
+        )
+
+
+def make_archives(config: BundleConfig, *, base_dir: Path, role_dir: Path, code_dir: Path, scratch: Path, mtime: int) -> dict[str, Path]:
+    """The three plain layer archives (base, role, code) in ``scratch``. No key is needed, so this is the half that may run beside untrusted code."""
+    archives = {"base": scratch / "base.tar.gz", "role": scratch / f"{config.role}.tar.gz", "code": scratch / "code.tar.gz"}
+    for kind, folder in (("base", base_dir), ("role", role_dir), ("code", code_dir)):
+        build_layer_archive(folder, archives[kind], mtime=mtime)
+    return archives
+
+
+def assemble_from_archives(
+    config: BundleConfig, *, version: str, platform: str, archives: dict[str, Path], out: Path, compute_capabilities: list[str],
+    kinds: list[str], signing_key_pem: bytes, code_key: bytes | None = None, skip_plain_layers: bool = False,
+) -> dict[str, str]:
+    """Hash the base and role archives, encrypt the code archive, write and sign the manifest.
+
+    Archives are only read as bytes (never unpacked). With ``skip_plain_layers`` the base and role layers are not copied into ``out`` (the publisher
+    already holds those bytes; the signed manifest names them by digest, and the upload checks every digest again).
+    """
     out = Path(out)
     key = code_key if code_key is not None else new_key()
     layers: list[Layer] = []
     with tempfile.TemporaryDirectory() as scratch:
-        scratch_dir = Path(scratch)
-        for name, kind, folder in (("base", "base", base_dir), (config.role, "role", role_dir)):
-            archive = scratch_dir / f"{name}.tar.gz"
-            digest, size = build_layer_archive(folder, archive, mtime=mtime)
-            _store_layer(out, archive, digest)
+        for name, kind in (("base", "base"), (config.role, "role")):
+            archive = Path(archives[kind])
+            digest, size = sha256_file(archive), archive.stat().st_size
+            if not skip_plain_layers:
+                _store_layer(out, archive, digest)
             layers.append(Layer(name, kind, digest, size))
 
-        plain = scratch_dir / "code.tar.gz"
-        build_layer_archive(code_dir, plain, mtime=mtime)
-        encrypted = scratch_dir / "code.fcl"
-        encrypt_code_layer(plain, encrypted, key, config.role, version, platform)
+        encrypted = Path(scratch) / "code.fcl"
+        encrypt_code_layer(Path(archives["code"]), encrypted, key, config.role, version, platform)
         code_digest = sha256_file(encrypted)
         _store_layer(out, encrypted, code_digest)
         layers.append(Layer("code", "code", code_digest, encrypted.stat().st_size))

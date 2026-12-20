@@ -1,4 +1,7 @@
 name: Build a runtime bundle (reusable)
+# NOT USED BY THE PIPELINE (task #319): bundles are built and published by publish-bundle.yml (guarded, with the signing key in a separate job), which the worker
+# repositories start with `gh workflow run`. This file has never run and keeps a second builder and an artifact that holds code.key: do not call it from a repository
+# without a security review.
 
 # Builds the signed runtime bundle of one role, for Windows and Linux, the way design 10 describes (docs/design/local-compute/10-bundle-format.md in the
 # workspace): a shared PyTorch base layer, the role's locked wheels, our own code compiled and encrypted, and a signed manifest.
