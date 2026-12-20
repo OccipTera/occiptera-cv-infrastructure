@@ -110,12 +110,22 @@ def test_the_build_job_holds_no_secret_no_identity_and_no_environment():
     assert "--stage-only" in text and "--signing-key-file" not in text
 
 
-def test_the_guard_job_holds_no_secret_and_runs_nothing_from_the_worker_checkout():
+def test_the_guard_job_is_the_one_approval_holds_no_secret_and_runs_nothing_from_the_worker_checkout():
     job = _publish_jobs()["guard"]
-    assert job["permissions"] == {"contents": "read"} and "environment" not in job
-    assert "secrets." not in yaml.safe_dump(job)
+    assert job["permissions"] == {"contents": "read"} and job["environment"] == "bundle-approval"
+    text = yaml.safe_dump(job)
+    assert "secrets." not in text and "vars." not in text and "id-token" not in text
     for step in _steps(job):
         assert step.get("working-directory", "builder") == "builder", "a guard step runs in the worker checkout"
+
+
+def test_every_job_after_the_build_waits_for_the_guard_and_no_condition_overrides_a_failure():
+    jobs = _publish_jobs()
+    assert "guard" in jobs["build"]["needs"]
+    for name in ("sign", "publish", "pin-api"):
+        needs = jobs[name]["needs"]
+        assert "guard" in ([needs] if isinstance(needs, str) else needs), name
+        assert not re.search(r"always\(\)|failure\(\)|cancelled\(\)", str(jobs[name].get("if", "")))
 
 
 def test_the_sign_job_has_the_keys_and_no_identity_and_runs_only_builder_code():
