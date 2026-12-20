@@ -94,3 +94,16 @@ def test_data_files_are_copied_beside_the_compiled_modules_and_source_is_not(tmp
     assert copied == ["pkg/appsettings.json", "pkg/sub/catalog.yaml"]
     assert (code / "pkg" / "appsettings.json").is_file() and (code / "pkg" / "sub" / "catalog.yaml").is_file()
     assert not list(code.rglob("*.py")) and not list(code.rglob("*.pyc"))
+
+
+def test_the_facts_ignore_what_the_worker_prints_while_it_is_imported(monkeypatch):
+    outputs = iter(["torch warning\n8.6,8.9\n", "[training worker] sandbox unavailable platform=win32\ntraining.run\n"])
+    monkeypatch.setattr(build_local, "_output", lambda command, env=None: next(outputs))
+    config = SimpleNamespace(code_packages=["training_worker"])
+    assert build_local.read_facts(Path("python"), config, Path("src"), Path("site")) == ("8.6,8.9", "training.run")
+
+
+def test_empty_facts_are_still_a_build_error(monkeypatch):
+    monkeypatch.setattr(build_local, "_output", lambda command, env=None: "\n")
+    with pytest.raises(BuildError):
+        build_local.read_facts(Path("python"), SimpleNamespace(code_packages=["w"]), Path("src"), Path("site"))
