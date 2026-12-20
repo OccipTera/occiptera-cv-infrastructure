@@ -9,13 +9,16 @@ run-name: Bundle ${{ inputs.role }} ${{ inputs.version }} (${{ inputs.publish &&
 # A published version is never re-made, so each run needs a new version number (the tag's).
 #
 # Five jobs, so code from the worker repository never meets a key:
-#   guard    reads the worker repository with git only (runs none of its code); validates the inputs; resolves the tag to a commit. No secret.
+#   guard    environment bundle-approval: the ONE approval of a run (a required reviewer, no secret, no variable, no Azure credential, a development-only
+#            deployment branch policy). Reads the worker repository with git only (runs none of its code); validates the inputs; resolves the tag to a commit.
 #   build    contents: read, no environment, no id-token, no secret: builds the worker's code (its locked wheels and Nuitka run here) into UNSIGNED layer archives.
 #   sign     environment dev (BUNDLE_SIGNING_KEY, BUNDLE_CODE_KEY_MASTER): runs only this repository's scripts/bundle code on the archives as plain bytes. No id-token.
 #   publish  environment dev, id-token: write, no signing key: puts the layers in the private container; every digest and the signature are checked against
 #            the reviewed key in scripts/bundle/trusted_keys.json first.
 #   pin-api  environment dev: opens the API pull request (a GitHub App token for that one repository; secrets API_PR_APP_ID and API_PR_APP_KEY). Never merges.
 # sign, publish and pin-api run only for a published run started from the development branch (the environment's deployment branch policy should say the same).
+# They use environment dev for its secrets and variables, and they need the guard (so the approval) to have passed first; dev itself asks for no reviewer
+# (prod keeps its reviewer). The guard's approval is the only gate of a run, so bundle-approval must exist with its reviewer BEFORE this is merged (GitHub creates a missing environment with no reviewer).
 # Retention: the artifacts are kept 1 day. The signed artifact holds code.key (see the note on it); the run logs follow the repository's setting (7 days
 # recommended); the scripts print no secret.
 on:
@@ -61,6 +64,8 @@ jobs:
   guard:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The single approval of a run. This environment holds no secret and no variable; its required reviewer is the owner.
+    environment: bundle-approval
     permissions:
       contents: read
     outputs:

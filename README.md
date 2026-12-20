@@ -173,11 +173,16 @@ and for a published run role_ref = the worker's tag `bundle-vX.Y.Z` (the same ve
 
 | Job | Holds | Does |
 |---|---|---|
-| `guard` | nothing | reads the worker with git only, validates, resolves the tag to a commit |
+| `guard` | environment `bundle-approval` (a required reviewer; no secret, no variable, no Azure credential) | the one approval of a run; reads the worker with git only, validates, resolves the tag to a commit |
 | `build` | `contents: read` only (no environment, no secret, no `id-token`) | builds the worker's code into unsigned layer archives |
 | `sign` | environment `dev`: `BUNDLE_SIGNING_KEY`, `BUNDLE_CODE_KEY_MASTER` | this repository's code only: encrypts the code layer, signs the manifest; the key must be in `scripts/bundle/trusted_keys.json` |
 | `publish` | environment `dev`: Azure login (`AZURE_*`, `STORAGE_ACCOUNT`), no signing key | uploads (checks every digest and the signature first) |
 | `pin-api` | environment `dev`: `API_PR_APP_ID`, `API_PR_APP_KEY` (a GitHub App on `occiptera-cv-api` only) | re-reads the manifest from the container, verifies it, edits one block of the API's `bundles.yaml` and opens a pull request; never merges |
+
+A run asks for approval once, at `guard`. `sign`, `publish` and `pin-api` use environment `dev` for its secrets and variables only: `dev` has no required reviewer, and
+keeps its development-only deployment branch policy (`prod` keeps its reviewer). Setup, in this order so there is never a gap: create environment `bundle-approval`
+with the owner as required reviewer and a deployment branch policy of `development` only (no secrets, no variables); merge the pull request that adds it to the
+workflow; then remove the required reviewer from `dev`. Create it before the merge: GitHub creates a missing environment on first use with no reviewer, which would leave the run ungated once `dev` loses its reviewer.
 
 `scripts/bundle/trusted_keys.json` lists the public keys the pipeline accepts (the same ones the connector embeds); changing it is a reviewed pull request.
 `build_local.py` still builds and signs on one machine (with a throwaway key); `--stage-only` is the pipeline's build half. `build-bundle.yml` is not used.
