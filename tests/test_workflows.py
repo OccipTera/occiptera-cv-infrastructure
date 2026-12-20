@@ -57,3 +57,123 @@ def test_every_template_module_the_main_template_names_exists():
     main = (ROOT / "main.bicep").read_text(encoding="utf-8")
     for module in re.findall(r"^module \w+ '(modules/[^']+)'", main, flags=re.M):
         assert (ROOT / module).is_file(), f"main.bicep uses {module}, which does not exist"
+
+
+# --- publish-bundle.yml: the pipeline that holds the signing key (task #319) ---
+
+PUBLISH = "publish-bundle.yml"
+SHA_PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+
+
+def _publish_jobs() -> dict:
+    return _load(PUBLISH)["jobs"]
+
+
+def _steps(job: dict) -> list[dict]:
+    return job.get("steps", [])
+
+
+def test_every_action_in_the_bundle_pipeline_is_pinned_to_a_commit():
+    for name, job in _publish_jobs().items():
+        for step in _steps(job):
+            if "uses" in step:
+                assert SHA_PINNED.fullmatch(step["uses"]), f"{name}: {step['uses']} is not pinned to a 40-character commit"
+
+
+def test_every_checkout_in_the_bundle_pipeline_drops_its_credentials():
+    seen = 0
+    for name, job in _publish_jobs().items():
+        for step in _steps(job):
+            if step.get("uses", "").startswith("actions/checkout@"):
+                seen += 1
+                assert step["with"].get("persist-credentials") is False, f"{name}: a checkout keeps its token in .git/config"
+    assert seen >= 5
+
+
+def test_no_input_is_written_into_a_script_of_the_bundle_pipeline():
+    text = (WORKFLOWS / PUBLISH).read_text(encoding="utf-8")
+    for name, job in _publish_jobs().items():
+        for step in _steps(job):
+            script = step.get("run", "")
+            assert "inputs." not in script and "github.event" not in script and "${{" not in script, f"{name}: an expression inside run:"
+    # the inputs reach scripts only through the workflow's env block
+    assert re.search(r"^env:\n(  BUNDLE_\w+: .*\n)+", text, flags=re.M)
+    assert "BUNDLE_ROLE_REF: ${{ inputs.role_ref }}" in text and "BUNDLE_VERSION: ${{ inputs.version }}" in text
+
+
+def test_the_build_job_holds_no_secret_no_identity_and_no_environment():
+    job = _publish_jobs()["build"]
+    assert job["permissions"] == {"contents": "read"}
+    assert "environment" not in job
+    text = yaml.safe_dump(job)
+    assert "secrets." not in text and "id-token" not in text and "vars." not in text
+    assert "--stage-only" in text and "--signing-key-file" not in text
+
+
+def test_the_guard_job_holds_no_secret_and_runs_nothing_from_the_worker_checkout():
+    job = _publish_jobs()["guard"]
+    assert job["permissions"] == {"contents": "read"} and "environment" not in job
+    assert "secrets." not in yaml.safe_dump(job)
+    for step in _steps(job):
+        assert step.get("working-directory", "builder") == "builder", "a guard step runs in the worker checkout"
+
+
+def test_the_sign_job_has_the_keys_and_no_identity_and_runs_only_builder_code():
+    job = _publish_jobs()["sign"]
+    assert job["environment"] == "dev"
+    assert job["permissions"] == {"contents": "read"}
+    assert "id-token" not in yaml.safe_dump(job)
+    assert set(re.findall(r"secrets\.(\w+)", yaml.safe_dump(job))) == {"BUNDLE_SIGNING_KEY", "BUNDLE_CODE_KEY_MASTER"}
+    for step in _steps(job):
+        if step.get("uses", "").startswith("actions/checkout@"):
+            assert "repository" not in step["with"], "the sign job checks out only this repository"
+        assert step.get("working-directory", "builder") == "builder"
+
+
+def test_the_publish_and_pin_jobs_never_see_the_signing_key():
+    for name in ("publish", "pin-api"):
+        job = _publish_jobs()[name]
+        assert job["environment"] == "dev" and job["permissions"]["id-token"] == "write"
+        text = yaml.safe_dump(job)
+        assert "BUNDLE_SIGNING_KEY" not in text and "BUNDLE_CODE_KEY_MASTER" not in text and "CROSS_REPO_TOKEN" not in text
+
+
+def test_the_app_token_exists_only_in_the_pin_job_and_is_limited_to_the_api():
+    text = (WORKFLOWS / PUBLISH).read_text(encoding="utf-8")
+    assert text.count("secrets.API_PR_APP_KEY") == 1 and text.count("secrets.API_PR_APP_ID") == 1 and text.count("create-github-app-token@") == 1
+    step = next(s for s in _steps(_publish_jobs()["pin-api"]) if s.get("id") == "app")
+    assert step["with"]["repositories"] == "occiptera-cv-api"
+    assert {k: v for k, v in step["with"].items() if k.startswith("permission-")} == {"permission-contents": "write", "permission-pull-requests": "write"}
+    script = next(s["run"] for s in _steps(_publish_jobs()["pin-api"]) if "gh pr create" in s.get("run", ""))
+    assert "gh pr merge" not in script and "--auto" not in script and "--force" not in script
+    assert "HEAD:refs/heads/$BRANCH" in script and "refs/heads/development" not in script
+
+
+def test_the_jobs_that_use_keys_or_azure_run_only_for_a_published_run_from_development():
+    for name in ("sign", "publish", "pin-api"):
+        condition = _publish_jobs()[name]["if"]
+        assert "inputs.publish" in condition and "github.ref == 'refs/heads/development'" in condition, name
+    assert _publish_jobs()["publish"]["needs"] == ["guard", "build", "sign"]
+
+
+def test_the_bundle_pipeline_has_a_run_name_a_per_bundle_group_and_no_stale_core_default():
+    workflow = _load(PUBLISH)
+    assert "inputs.role" in workflow["run-name"] and "inputs.version" in workflow["run-name"]
+    assert workflow["concurrency"]["cancel-in-progress"] is False and "inputs.version" in workflow["concurrency"]["group"]
+    inputs = _triggers(workflow)["workflow_dispatch"]["inputs"]
+    assert inputs["core_ref"]["required"] is True and "default" not in inputs["core_ref"]
+    assert inputs["role_ref"]["required"] is True
+    assert workflow["permissions"] == {}
+
+
+def test_the_builders_dependencies_are_installed_from_a_hashed_lock():
+    text = (WORKFLOWS / PUBLISH).read_text(encoding="utf-8")
+    assert "pip install pyyaml" not in text
+    assert text.count("--require-hashes --no-deps -r scripts/bundle/requirements-builder.txt") == 5
+    lock = (ROOT / "scripts" / "bundle" / "requirements-builder.txt").read_text(encoding="utf-8")
+    requirement_lines = [line for line in lock.splitlines() if re.match(r"^[A-Za-z]", line)]
+    assert requirement_lines and all("==" in line for line in requirement_lines) and lock.count("--hash=sha256:") >= len(requirement_lines)
+
+
+def test_the_unused_reusable_bundle_workflow_says_so():
+    assert "NOT USED BY THE PIPELINE" in (WORKFLOWS / "build-bundle.yml").read_text(encoding="utf-8")
