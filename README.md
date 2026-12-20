@@ -173,16 +173,22 @@ and for a published run role_ref = the worker's tag `bundle-vX.Y.Z` (the same ve
 
 | Job | Holds | Does |
 |---|---|---|
-| `guard` | environment `bundle-approval` (a required reviewer; no secret, no variable, no Azure credential) | the one approval of a run; reads the worker with git only, validates, resolves the tag to a commit |
+| `guard` | `contents: read` only (no environment, no secret, no variable, no `id-token`) | reads the worker with git only, validates, resolves the tag to a commit |
 | `build` | `contents: read` only (no environment, no secret, no `id-token`) | builds the worker's code into unsigned layer archives |
-| `sign` | environment `dev`: `BUNDLE_SIGNING_KEY`, `BUNDLE_CODE_KEY_MASTER` | this repository's code only: encrypts the code layer, signs the manifest; the key must be in `scripts/bundle/trusted_keys.json` |
-| `publish` | environment `dev`: Azure login (`AZURE_*`, `STORAGE_ACCOUNT`), no signing key | uploads (checks every digest and the signature first) |
-| `pin-api` | environment `dev`: `API_PR_APP_ID`, `API_PR_APP_KEY` (a GitHub App on `occiptera-cv-api` only) | re-reads the manifest from the container, verifies it, edits one block of the API's `bundles.yaml` and opens a pull request; never merges |
+| `sign` | environment `dev` (required reviewer: the one approval of a run): `BUNDLE_SIGNING_KEY`, `BUNDLE_CODE_KEY_MASTER` | this repository's code only: encrypts the code layer, signs the manifest; the key must be in `scripts/bundle/trusted_keys.json` |
+| `publish` | environment `bundle-publish`: Azure login (`AZURE_*`, `STORAGE_ACCOUNT`), no signing key | uploads (checks every digest and the signature first) |
+| `pin-api` | environment `bundle-publish`: `API_PR_APP_ID`, `API_PR_APP_KEY` (a GitHub App on `occiptera-cv-api` only) | re-reads the manifest from the container, verifies it, edits one block of the API's `bundles.yaml` and opens a pull request; never merges |
 
-A run asks for approval once, at `guard`. `sign`, `publish` and `pin-api` use environment `dev` for its secrets and variables only: `dev` has no required reviewer, and
-keeps its development-only deployment branch policy (`prod` keeps its reviewer). Setup, in this order so there is never a gap: create environment `bundle-approval`
-with the owner as required reviewer and a deployment branch policy of `development` only (no secrets, no variables); merge the pull request that adds it to the
-workflow; then remove the required reviewer from `dev`. Create it before the merge: GitHub creates a missing environment on first use with no reviewer, which would leave the run ungated once `dev` loses its reviewer.
+A run asks for approval once, at `sign`: environment `dev` keeps its required reviewer, so the owner approves right before the signing keys are used (after the build).
+`publish` and `pin-api` use environment `bundle-publish`: no required reviewer, a deployment branch policy of `development` only, the variables `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `STORAGE_ACCOUNT` and the secrets `API_PR_APP_ID`, `API_PR_APP_KEY`, and its own Azure federated credential (subject
+`environment:bundle-publish`). The App key therefore never shares an environment with the signing key, and `deploy.yml` keeps its gate on `dev`. Re-running only a failed
+`publish` or `pin-api` job does not ask again (same inputs, same workflow commit, artifacts kept 1 day).
+
+Setup, in this order, before the first run after the merge (until then a run asks three times, on `dev`): create environment `bundle-publish` with a deployment branch
+policy of `development` only and no reviewer; set its variables and secrets (copy them from `dev`, then delete the `API_PR_APP_*` secrets from `dev`); create the
+federated credential for subject `environment:bundle-publish` on the identity `AZURE_CLIENT_ID` names; merge. GitHub creates a missing environment on first use with
+no branch policy, so create it before the merge. A build-only run (`publish` off) needs no approval and no environment.
 
 `scripts/bundle/trusted_keys.json` lists the public keys the pipeline accepts (the same ones the connector embeds); changing it is a reviewed pull request.
 `build_local.py` still builds and signs on one machine (with a throwaway key); `--stage-only` is the pipeline's build half. `build-bundle.yml` is not used.

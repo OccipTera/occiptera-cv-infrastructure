@@ -110,9 +110,9 @@ def test_the_build_job_holds_no_secret_no_identity_and_no_environment():
     assert "--stage-only" in text and "--signing-key-file" not in text
 
 
-def test_the_guard_job_is_the_one_approval_holds_no_secret_and_runs_nothing_from_the_worker_checkout():
+def test_the_guard_job_holds_no_environment_no_secret_and_runs_nothing_from_the_worker_checkout():
     job = _publish_jobs()["guard"]
-    assert job["permissions"] == {"contents": "read"} and job["environment"] == "bundle-approval"
+    assert job["permissions"] == {"contents": "read"} and "environment" not in job
     text = yaml.safe_dump(job)
     assert "secrets." not in text and "vars." not in text and "id-token" not in text
     for step in _steps(job):
@@ -130,7 +130,7 @@ def test_every_job_after_the_build_waits_for_the_guard_and_no_condition_override
 
 def test_the_sign_job_has_the_keys_and_no_identity_and_runs_only_builder_code():
     job = _publish_jobs()["sign"]
-    assert job["environment"] == "dev"
+    assert job["environment"] == "dev", "sign is the one approval: dev keeps its reviewer"
     assert job["permissions"] == {"contents": "read"}
     assert "id-token" not in yaml.safe_dump(job)
     assert set(re.findall(r"secrets\.(\w+)", yaml.safe_dump(job))) == {"BUNDLE_SIGNING_KEY", "BUNDLE_CODE_KEY_MASTER"}
@@ -143,9 +143,23 @@ def test_the_sign_job_has_the_keys_and_no_identity_and_runs_only_builder_code():
 def test_the_publish_and_pin_jobs_never_see_the_signing_key():
     for name in ("publish", "pin-api"):
         job = _publish_jobs()[name]
-        assert job["environment"] == "dev" and job["permissions"]["id-token"] == "write"
+        assert job["environment"] == "bundle-publish" and job["permissions"]["id-token"] == "write"
         text = yaml.safe_dump(job)
         assert "BUNDLE_SIGNING_KEY" not in text and "BUNDLE_CODE_KEY_MASTER" not in text and "CROSS_REPO_TOKEN" not in text
+
+
+def test_only_sign_uses_the_environment_with_the_reviewer_and_no_other_job_uses_dev():
+    jobs = _publish_jobs()
+    assert {n for n, j in jobs.items() if j.get("environment") == "dev"} == {"sign"}
+    assert {n for n, j in jobs.items() if j.get("environment") == "bundle-publish"} == {"publish", "pin-api"}
+    assert "bundle-approval" not in (WORKFLOWS / PUBLISH).read_text(encoding="utf-8")
+    # the signing secrets exist only in sign, and the App key and the Azure variables only in the jobs of bundle-publish
+    for name, job in jobs.items():
+        text = yaml.safe_dump(job)
+        if name != "sign":
+            assert "BUNDLE_SIGNING_KEY" not in text and "RUN_TOKEN_SIGNING_KEY" not in text and "VIDEO_TICKET_SECRET" not in text
+        if name not in ("publish", "pin-api"):
+            assert "vars.AZURE_" not in text and "API_PR_APP_KEY" not in text
 
 
 def test_the_app_token_exists_only_in_the_pin_job_and_is_limited_to_the_api():
