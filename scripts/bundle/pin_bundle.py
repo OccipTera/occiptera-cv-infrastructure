@@ -1,5 +1,5 @@
 """The pin pull request of publish-bundle.yml (task #319): after a bundle is published, pin its version and manifest digest in the API's
-``foundry_api/compute/bundles.yaml``. The API serves a bundle only when its pin names the version and the SHA-256 of the manifest's bytes.
+``compute/bundles.yaml``. The API serves a bundle only when its pin names the version and the SHA-256 of the manifest's bytes.
 
     python -m scripts.bundle.pin_bundle fetch  --account A --role R --version V --platform P --out DIR   # manifest.json and manifest.sig from the private container
     python -m scripts.bundle.pin_bundle verify --dir DIR --role R --version V --platform P                # signature against trusted_keys.json; prints the digest
