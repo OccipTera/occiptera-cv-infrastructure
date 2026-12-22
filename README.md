@@ -1,6 +1,6 @@
 # occiptera-cv-infrastructure
 
-The CV Foundry Azure infrastructure: Bicep templates, the Entra setup script, the deployment
+The OccipLab Azure infrastructure: Bicep templates, the Entra setup script, the deployment
 pipelines every other repository reuses, and the scripts that make the deployment identities.
 
 | Part | What it is |

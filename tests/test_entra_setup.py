@@ -1,6 +1,7 @@
 """The Entra setup script asks Microsoft Graph for exactly what the API and the app need (checked without Azure)."""
 
 import importlib.util
+import json
 import re
 import uuid
 from pathlib import Path
@@ -48,7 +49,7 @@ def _run(worker: str | None = "worker-oid"):
 def test_the_api_app_issues_v2_tokens_and_exposes_the_scope_and_the_worker_role():
     graph, _ = _run()
     api = graph.bodies("POST", "/applications")[0]
-    assert api["displayName"] == "cvf-dev-api" and api["signInAudience"] == "AzureADMyOrg"
+    assert api["displayName"] == "OccipLab API" and api["signInAudience"] == "AzureADMyOrg"
     assert api["api"]["requestedAccessTokenVersion"] == 2  # the API validates the v2.0 issuer
     (scope,) = api["api"]["oauth2PermissionScopes"]
     assert scope["value"] == "access_as_user" and scope["isEnabled"] and UUID.match(scope["id"])
@@ -115,3 +116,44 @@ def test_a_dry_run_sends_nothing_and_redirects_must_be_https_or_localhost(capsys
     assert "POST https://graph.microsoft.com/v1.0/applications" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         entra.main(["--name", "x", "--spa-redirect", "http://evil.example.com/", "--dry-run"])
+
+
+def test_the_apps_carry_the_occiplab_names_and_consent_texts():
+    graph = Recorder()
+    entra.run(graph, name="cvf-dev", redirect_uris=["https://a.example.com/"], tenant_id="t", worker_principal_id=None, environment="dev")
+    api, spa = graph.bodies("POST", "/applications")
+    assert api["displayName"] == "OccipLab API (dev)" and spa["displayName"] == "OccipLab (dev)"
+    (scope,) = api["api"]["oauth2PermissionScopes"]
+    assert scope["adminConsentDisplayName"] == "Use OccipLab as the signed-in user"
+    assert scope["userConsentDisplayName"] == "Use OccipLab on your behalf"
+    assert api["appRoles"][0]["displayName"] == "OccipLab worker"
+    assert "CV Foundry" not in json.dumps([api, spa])
+
+
+def test_renaming_existing_apps_changes_only_display_texts():
+    scope = {"id": "s-1", "value": "access_as_user", "type": "User", "isEnabled": True, "adminConsentDisplayName": "old"}
+    role = {"id": "r-1", "value": "Worker", "displayName": "old", "allowedMemberTypes": ["Application"], "isEnabled": True}
+    calls = []
+
+    def graph(method, url, body):
+        calls.append((method, url, body))
+        if method == "GET":
+            api = {"requestedAccessTokenVersion": 2, "oauth2PermissionScopes": [scope]}
+            return {"value": [{"id": "obj-" + ("api" if "-api" in url else "spa"), "api": api, "appRoles": [role]}]}
+        return {}
+
+    entra.rename_existing(graph, name="cvf-dev", environment=None)
+    patches = {u.rsplit("/", 1)[1]: b for m, u, b in calls if m == "PATCH"}
+    assert patches["obj-spa"] == {"displayName": "OccipLab"}
+    api = patches["obj-api"]
+    assert api["displayName"] == "OccipLab API"
+    (new_scope,) = api["api"]["oauth2PermissionScopes"]
+    assert new_scope["id"] == "s-1" and new_scope["value"] == "access_as_user" and new_scope["adminConsentDisplayName"].startswith("Use OccipLab")
+    assert api["api"]["requestedAccessTokenVersion"] == 2
+    assert api["appRoles"][0]["id"] == "r-1" and api["appRoles"][0]["value"] == "Worker" and api["appRoles"][0]["displayName"] == "OccipLab worker"
+    assert not any("identifierUris" in (b or {}) or "spa" in (b or {}) for _, _, b in calls)
+
+
+def test_a_rename_dry_run_sends_nothing(capsys):
+    assert entra.main(["--name", "cvf-dev", "--rename-existing", "--environment", "dev", "--dry-run"]) == 0
+    assert "PATCH https://graph.microsoft.com/v1.0/applications/" in capsys.readouterr().out

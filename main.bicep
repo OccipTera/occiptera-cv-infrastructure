@@ -1,4 +1,4 @@
-// CV Foundry — infrastructure: monitoring, identities, storage, Redis, Key Vault, registry, the Container Apps
+// OccipLab — infrastructure: monitoring, identities, storage, Redis, Key Vault, registry, the Container Apps
 // environment, the API, the SPA, and the queue-driven worker Jobs (media on CPU, tracking and training on the T4 profile).
 // Compiled and linted clean (CI checks it on every change); not yet deployed: run a what-if first (infra/README.md).
 targetScope = 'resourceGroup'
