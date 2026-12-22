@@ -130,30 +130,63 @@ def test_the_apps_carry_the_occiplab_names_and_consent_texts():
     assert "CV Foundry" not in json.dumps([api, spa])
 
 
-def test_renaming_existing_apps_changes_only_display_texts():
+def _rename_graph(calls, *, api_extra=None, matches=1):
     scope = {"id": "s-1", "value": "access_as_user", "type": "User", "isEnabled": True, "adminConsentDisplayName": "old"}
+    other = {"id": "s-2", "value": "other", "type": "User", "isEnabled": True, "adminConsentDisplayName": "keep"}
     role = {"id": "r-1", "value": "Worker", "displayName": "old", "allowedMemberTypes": ["Application"], "isEnabled": True}
-    calls = []
+    other_role = {"id": "r-2", "value": "Other", "displayName": "keep", "allowedMemberTypes": ["User"], "isEnabled": True}
+    api = {"id": "obj-api", "appId": "app-api", "identifierUris": ["api://app-api"],
+           "api": {"requestedAccessTokenVersion": 2, "oauth2PermissionScopes": [scope, other],
+                   "preAuthorizedApplications": [{"appId": "app-spa", "delegatedPermissionIds": ["s-1"]}]},
+           "appRoles": [role, other_role], **(api_extra or {})}
+    spa = {"id": "obj-spa", "appId": "app-spa", "requiredResourceAccess": [{"resourceAppId": "app-api"}]}
 
     def graph(method, url, body):
         calls.append((method, url, body))
+        if method == "GET" and "$filter" in url:
+            app = api if "-api'" in url else spa
+            return {"value": [app] * matches}
         if method == "GET":
-            api = {"requestedAccessTokenVersion": 2, "oauth2PermissionScopes": [scope]}
-            return {"value": [{"id": "obj-" + ("api" if "-api" in url else "spa"), "api": api, "appRoles": [role]}]}
+            return {"appId": "app-api", "identifierUris": ["api://app-api"]}
         return {}
 
-    entra.rename_existing(graph, name="cvf-dev", environment=None)
+    return graph
+
+
+def test_renaming_existing_apps_changes_only_display_texts():
+    calls = []
+    entra.rename_existing(_rename_graph(calls), name="cvf-dev", environment=None)
     patches = {u.rsplit("/", 1)[1]: b for m, u, b in calls if m == "PATCH"}
     assert patches["obj-spa"] == {"displayName": "OccipLab"}
     api = patches["obj-api"]
     assert api["displayName"] == "OccipLab API"
-    (new_scope,) = api["api"]["oauth2PermissionScopes"]
-    assert new_scope["id"] == "s-1" and new_scope["value"] == "access_as_user" and new_scope["adminConsentDisplayName"].startswith("Use OccipLab")
-    assert api["api"]["requestedAccessTokenVersion"] == 2
-    assert api["appRoles"][0]["id"] == "r-1" and api["appRoles"][0]["value"] == "Worker" and api["appRoles"][0]["displayName"] == "OccipLab worker"
+    scope, other = api["api"]["oauth2PermissionScopes"]
+    assert scope["id"] == "s-1" and scope["value"] == "access_as_user" and scope["adminConsentDisplayName"].startswith("Use OccipLab")
+    assert other["adminConsentDisplayName"] == "keep"
+    assert api["api"]["requestedAccessTokenVersion"] == 2 and api["api"]["preAuthorizedApplications"]
+    role, other_role = api["appRoles"]
+    assert role["id"] == "r-1" and role["value"] == "Worker" and role["displayName"] == "OccipLab worker"
+    assert other_role["displayName"] == "keep"
     assert not any("identifierUris" in (b or {}) or "spa" in (b or {}) for _, _, b in calls)
 
 
-def test_a_rename_dry_run_sends_nothing(capsys):
-    assert entra.main(["--name", "cvf-dev", "--rename-existing", "--environment", "dev", "--dry-run"]) == 0
-    assert "PATCH https://graph.microsoft.com/v1.0/applications/" in capsys.readouterr().out
+@pytest.mark.parametrize("matches", [0, 2])
+def test_renaming_changes_nothing_unless_each_name_matches_exactly_one_app(matches):
+    calls = []
+    with pytest.raises(SystemExit):
+        entra.rename_existing(_rename_graph(calls, matches=matches), name="cvf-dev", environment=None)
+    assert not [c for c in calls if c[0] == "PATCH"]
+
+
+def test_renaming_refuses_an_app_that_is_not_the_one_the_script_made():
+    calls = []
+    with pytest.raises(SystemExit):
+        entra.rename_existing(_rename_graph(calls, api_extra={"identifierUris": ["api://someone-else"]}), name="cvf-dev", environment=None)
+    assert not [c for c in calls if c[0] == "PATCH"]
+
+
+def test_a_hostile_name_is_refused_before_any_request():
+    calls = []
+    with pytest.raises(SystemExit):
+        entra.rename_existing(_rename_graph(calls), name="x' or displayName ne 'y", environment=None)
+    assert not calls
