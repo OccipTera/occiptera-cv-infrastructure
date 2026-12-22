@@ -31,6 +31,7 @@ import urllib.request
 from pathlib import Path
 
 from .assemble import bundles_yaml_entry, load_config
+from .locks import install_role_layer
 from .manifest import generate_key_pair
 from .staged import write_unsigned
 
@@ -273,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
         py = download_python(platform, out / "cache", base)
         install_torch(py, config.torch_version, config.torchvision_version, config.cuda)
         role_site = role_dir / "site-packages"
-        install_role_wheels(py, lock, role_site)
+        install_role_layer(config, role_repo, role_dir, py, _run, PIP_CACHE, legacy=lambda: install_role_wheels(py, lock, role_site))
         copy_extra_files(config, role_repo, role_dir)
         stage_sources(config, role_repo, core_repo, src)
         compile_code(py, config, src, role_site, work, code)
