@@ -69,6 +69,8 @@ def check_hashed_lock(text: str, what: str) -> None:
         head = entry[0]
         if head.startswith("-"):
             raise ManifestError(f"{what}: option lines ({head.split()[0]}) are not allowed in a hashed lock")
+        if any(tok.startswith("--") and not tok.startswith("--hash=") for tok in head.split()):
+            raise ManifestError(f"{what}: {head.split()[0]} carries an option other than --hash")
         if " @ " in head or "://" in head.split("--hash")[0]:
             raise ManifestError(f"{what}: {head.split()[0]} is a URL or VCS requirement; a hashed lock lists only pinned wheels")
         if "==" not in head.split("--hash")[0]:
@@ -105,7 +107,11 @@ def install_runner_environment(run: Runner, py: Path, lock: Path, role_dir: Path
     target.mkdir(parents=True, exist_ok=True)
     install_hashed(run, py, lock, target, cache)
     # The sandboxed runner starts with -I and cannot write .pyc files; unchecked-hash bytecode is also the same bytes on every build.
-    run([str(py), "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", str(target)])
+    # -s/-p record a fixed name instead of the build machine's path. One wheel with a deliberately invalid test file must not fail the build.
+    try:
+        run([str(py), "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", "-s", str(target), "-p", "/runner-site", str(target)])
+    except Exception as exc:  # noqa: BLE001 - the runner falls back to compiling in memory for any file left out
+        print(f"compileall reported a file it could not compile ({type(exc).__name__}); continuing", flush=True)
     return target
 
 
@@ -115,10 +121,11 @@ def install_role_layer(config, role_repo: Path, role_dir: Path, py: Path, run: R
     lock = checked_relative_path(role_repo, config.lock_file, "lockFile")
     if config.require_hashes:
         text = lock.read_text(encoding="utf-8")
-        check_hashed_lock(text, f"lock {config.lock_file}")
+        kept = without_torch(text)  # PyTorch is in the base layer: only what is installed here must carry hashes
+        check_hashed_lock(kept, f"lock {config.lock_file}")
         filtered = Path(role_dir).parent / "role-lock.txt"  # beside the layer, not in it
         filtered.parent.mkdir(parents=True, exist_ok=True)
-        filtered.write_text(without_torch(text), encoding="utf-8")
+        filtered.write_text(kept, encoding="utf-8")
         site = Path(role_dir) / "site-packages"
         site.mkdir(parents=True, exist_ok=True)
         install_hashed(run, py, filtered, site, cache)

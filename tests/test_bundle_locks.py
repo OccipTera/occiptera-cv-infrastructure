@@ -115,7 +115,7 @@ def test_the_exact_pip_arguments_for_the_role_lock_and_each_runner_environment(t
                            "-r", str(role_dir.parent / "role-lock.txt")]
     assert commands[1] == ["python", "-m", "pip", "install", "--no-cache-dir", "--no-deps", "--require-hashes", "--only-binary=:all:", "--target", env_site,
                            "-r", str(tmp_path / "runners" / "rfdetr" / "requirements.lock")]
-    assert commands[2] == ["python", "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", env_site]
+    assert commands[2] == ["python", "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", "-s", env_site, "-p", "/runner-site", env_site]
     assert len(commands) == 3
 
 
