@@ -29,9 +29,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -197,9 +199,18 @@ def rename_existing(graph: Graph, *, name: str, environment: str | None) -> None
 def az_graph(method: str, url: str, body: dict[str, Any] | None) -> dict[str, Any]:
     """One Graph call through ``az rest`` (it handles sign-in and tokens)."""
     command = ["az", "rest", "--method", method, "--url", url, "--headers", "Content-Type=application/json"]
+    body_file = None
     if body is not None:
-        command += ["--body", json.dumps(body)]
-    done = subprocess.run(command, capture_output=True, text=True, check=False, shell=sys.platform == "win32")
+        # A file, not the command line: on Windows the shell mangles the quotes of a JSON argument.
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
+            json.dump(body, handle)
+            body_file = handle.name
+        command += ["--body", f"@{body_file}"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=False, shell=sys.platform == "win32")
+    finally:
+        if body_file:
+            os.unlink(body_file)
     if done.returncode != 0:
         raise SystemExit(f"{method} {url} failed:\n{done.stderr.strip()}")
     return json.loads(done.stdout) if done.stdout.strip() else {}
