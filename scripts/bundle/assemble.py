@@ -25,6 +25,7 @@ import yaml
 
 from .archive import build_layer_archive, sha256_file
 from .crypto import derive_code_key, encrypt_code_layer, key_to_text, new_key
+from .locks import RUNNER_ID, check_hashed_lock, checked_relative_path, runner_environment_target
 from .manifest import Layer, ManifestError, build_manifest, manifest_sha256, sign_manifest
 
 _TORCH_PIN = re.compile(r"^[0-9]+(\.[0-9]+){1,3}$")
@@ -42,6 +43,9 @@ class BundleConfig:
     code_packages: list[str]
     extra_files: list[dict[str, str]]
     min_connector_version: str
+    # Hash-locked, binary-only installs of the role lock (``requireHashes``) and the runner environments (design 237 section 4).
+    require_hashes: bool = False
+    runner_environments: tuple[dict[str, str], ...] = ()
 
 
 def load_config(path: Path) -> BundleConfig:
@@ -49,7 +53,7 @@ def load_config(path: Path) -> BundleConfig:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ManifestError("bundle.yaml: a mapping is expected")
-    known = {"role", "entryModule", "python", "lockFile", "torch", "codePackages", "extraFiles", "minConnectorVersion"}
+    known = {"role", "entryModule", "python", "lockFile", "torch", "codePackages", "extraFiles", "minConnectorVersion", "requireHashes", "runnerEnvironments"}
     unknown = set(data) - known
     if unknown:
         raise ManifestError(f"bundle.yaml: unknown keys {sorted(unknown)}")
@@ -72,12 +76,44 @@ def load_config(path: Path) -> BundleConfig:
         destination = str(extra["to"])
         if destination.startswith(("/", "\\")) or ".." in destination.replace("\\", "/").split("/"):
             raise ManifestError("bundle.yaml: extraFiles destinations stay inside the role layer")
+    root = Path(path).resolve().parent
+    for index, extra in enumerate(extras):
+        checked_relative_path(root, extra["from"], f"extraFiles[{index}].from")
+    require_hashes = data.get("requireHashes", False)
+    if not isinstance(require_hashes, bool):
+        raise ManifestError("bundle.yaml: requireHashes is true or false")
+    lock_path = checked_relative_path(root, data["lockFile"], "lockFile")
+    if require_hashes and lock_path.is_file():
+        check_hashed_lock(lock_path.read_text(encoding="utf-8"), f"lock {data['lockFile']}")
+    environments = _runner_environments(data.get("runnerEnvironments"), root)
     return BundleConfig(
         role=str(data["role"]), entry_module=str(data["entryModule"]), python=str(data["python"]), lock_file=str(data["lockFile"]),
         torch_version=str(torch["version"]), torchvision_version=str(torch["vision"]), cuda=str(torch["cuda"]),
         code_packages=list(packages), extra_files=[{k: str(v) for k, v in e.items()} for e in extras],
-        min_connector_version=str(data.get("minConnectorVersion", "0.1.0")),
+        min_connector_version=str(data.get("minConnectorVersion", "0.1.0")), require_hashes=require_hashes, runner_environments=environments,
     )
+
+
+def _runner_environments(value: object, root: Path) -> tuple[dict[str, str], ...]:
+    """``runnerEnvironments: [{id, lockFile, to}]``: each a hash-locked set of wheels in its own folder of the role layer."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not all(isinstance(e, dict) and set(e) == {"id", "lockFile", "to"} for e in value):
+        raise ManifestError("bundle.yaml: runnerEnvironments are { id, lockFile, to } entries")
+    seen: set[str] = set()
+    result = []
+    for entry in value:
+        runner_id = str(entry["id"])
+        if not RUNNER_ID.fullmatch(runner_id) or runner_id in seen:
+            raise ManifestError("bundle.yaml: a runnerEnvironments id is lowercase letters, digits and hyphens, and used once")
+        seen.add(runner_id)
+        if str(entry["to"]) != runner_environment_target(runner_id):
+            raise ManifestError(f"bundle.yaml: runnerEnvironments[{runner_id}].to must be {runner_environment_target(runner_id)}")
+        lock = checked_relative_path(root, entry["lockFile"], f"runnerEnvironments[{runner_id}].lockFile")
+        if lock.is_file():
+            check_hashed_lock(lock.read_text(encoding="utf-8"), f"runner lock {entry['lockFile']}")
+        result.append({"id": runner_id, "lockFile": str(entry["lockFile"]), "to": str(entry["to"])})
+    return tuple(result)
 
 
 def assemble(

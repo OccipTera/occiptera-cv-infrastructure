@@ -115,9 +115,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/role/site-packages build/role/data
-          # Everything the role's lock file lists except PyTorch itself (it is in the base layer): the lock pins versions and hashes.
-          grep -viE '^(torch|torchvision)(==|\s|$)' "role/${{ steps.cfg.outputs.lock }}" > build/role-lock.txt
-          "$PY" -m pip install --no-cache-dir --no-deps --target build/role/site-packages -r build/role-lock.txt
+          # Everything the role's lock file lists except PyTorch itself (it is in the base layer), then each runner environment: the same steps as
+          # build_local.py (scripts/bundle/locks.py). A role with requireHashes installs with --require-hashes --only-binary=:all:.
+          PYTHONPATH=builder python -m scripts.bundle.locks --config "role/${{ inputs.config }}" --role-repo role --py "$PY" --role-dir build/role
           python - <<'PY'
           import shutil, sys
           from pathlib import Path
