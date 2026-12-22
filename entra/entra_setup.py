@@ -1,7 +1,7 @@
 """Create the Entra ID app registrations OccipLab needs, through Microsoft Graph (via the Azure CLI).
 
     az login
-    python infra/entra/entra_setup.py --name cvfoundry-dev --spa-redirect https://<your SPA host>/ \
+    python infra/entra/entra_setup.py --name occiplab-dev --spa-redirect https://<your SPA host>/ \
         --spa-redirect http://localhost:5173/ [--worker-principal-id <object id of the workers' managed identity>]
 
 Add ``--dry-run`` to print every request without sending any (nothing is created).
@@ -225,7 +225,7 @@ def tenant_id() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--name", required=True, help="short name, e.g. cvfoundry-dev; only used to find the apps of an earlier run with --rename-existing")
+    parser.add_argument("--name", required=True, help="short name, e.g. occiplab-dev; only used to find the apps of an earlier run with --rename-existing")
     parser.add_argument("--spa-redirect", action="append", default=[], dest="redirects",
                         help="where the SPA may return after sign-in, e.g. https://app.example.com/ (repeatable)")
     parser.add_argument("--worker-principal-id", help="object id of the workers' managed identity (output workerIdentityPrincipalId)")

@@ -58,4 +58,7 @@ jobs:
         working-directory: api
         env:
           INFRA_DIR: ${{ github.workspace }}/infra
-        run: python -m pytest -q foundry_api/tests/test_infra_settings.py
+        run: |
+          pkg=occiplab_api; [ -d "$pkg" ] || pkg=foundry_api
+          [ -f "$pkg/tests/test_infra_settings.py" ]
+          python -m pytest -q "$pkg/tests/test_infra_settings.py"

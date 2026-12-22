@@ -313,13 +313,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Built {release['role']} {release['version']} for {platform} in {bundle_out}")
     print(f"  workloads: {kinds}")
     print(f"  CUDA architectures: {caps}")
-    print("The API's bundles.yaml entry for this build (the key is `bundles:` in foundry_api/compute/bundles.yaml):")
+    print("The API's bundles.yaml entry for this build (the key is `bundles:` in compute/bundles.yaml):")
     print("  " + json.dumps(bundles_yaml_entry(release, [platform])))
     if args.signing_key_file:
         print("Upload it to the deployed environment with scripts.bundle.publish_hosted (it checks the signature first).")
     else:
         print("Run the connector against it with:")
-        print(f"  foundry-connector run --dev --api <your local API> --trusted-key-file {out / 'dev-keys' / 'public-key.b64'}")
+        print(f"  the connector CLI: run --dev --api <your local API> --trusted-key-file {out / 'dev-keys' / 'public-key.b64'}")
     return 0
 
 

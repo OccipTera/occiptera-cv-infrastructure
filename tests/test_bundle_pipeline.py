@@ -136,11 +136,23 @@ def _trust(tmp_path: Path, public: bytes) -> Path:
     return path
 
 
+def _sibling_file(repo: str, candidates: tuple[str, ...]) -> Path | None:
+    """The file in the sibling repository under its new or its old path. None when the repository is not beside this one;
+    a failure when it is but holds the file under neither path, so a rename cannot turn the check into a silent skip."""
+    root = Path(__file__).resolve().parents[2] / repo
+    if not root.is_dir():
+        return None
+    for candidate in candidates:
+        if (root / candidate).is_file():
+            return root / candidate
+    pytest.fail(f"{repo} is beside this repository but has none of: {', '.join(candidates)}")
+
+
 def test_the_committed_trusted_keys_file_is_valid_and_is_the_connectors_key():
     keys = trusted_keys.load()
     assert keys and all(len(base64.b64decode(k["spki"])) == 91 for k in keys)
-    connector = Path(__file__).resolve().parents[2] / "occiptera-cv-connector" / "src" / "FoundryConnector.Cli" / "Host" / "trusted-keys.json"
-    if connector.is_file():  # in the workspace; the repository alone does not have it
+    connector = _sibling_file("occiptera-cv-connector", ("src/OccipLab.Connector.Cli/Host/trusted-keys.json", "src/FoundryConnector.Cli/Host/trusted-keys.json"))
+    if connector is not None:  # in the workspace; the repository alone does not have it
         assert {k["spki"] for k in keys} == set(json.loads(connector.read_text(encoding="utf-8"))["keys"])
 
 
@@ -357,8 +369,8 @@ def test_the_manifest_read_back_must_verify_and_name_this_bundle(tmp_path):
 
 
 def test_the_apis_real_bundles_yaml_format_is_editable():
-    real = Path(__file__).resolve().parents[2] / "occiptera-cv-api" / "foundry_api" / "compute" / "bundles.yaml"
-    if not real.is_file():
+    real = _sibling_file("occiptera-cv-api", ("occiplab_api/compute/bundles.yaml", "foundry_api/compute/bundles.yaml"))
+    if real is None:
         pytest.skip("the API repository is not beside this one")
     text = real.read_text(encoding="utf-8")
     for role in ("tracking", "training"):
