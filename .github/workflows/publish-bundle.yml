@@ -351,7 +351,6 @@ jobs:
           BRANCH="chore/bundle-${BUNDLE_ROLE}-${BUNDLE_VERSION}"
           [[ "$BRANCH" =~ ^chore/bundle-(tracking|training)-[0-9]+\.[0-9]+\.[0-9]+$ ]]
           PIN_FILE=occiplab_api/compute/bundles.yaml
-          [ -f "api/$PIN_FILE" ] || PIN_FILE=foundry_api/compute/bundles.yaml
           [ -f "api/$PIN_FILE" ]
           (cd builder && python -m scripts.bundle.pin_bundle apply --file "$GITHUB_WORKSPACE/api/$PIN_FILE" \
             --role "$BUNDLE_ROLE" --version "$BUNDLE_VERSION" --platform "$BUNDLE_PLATFORM" --digest "$DIGEST")
