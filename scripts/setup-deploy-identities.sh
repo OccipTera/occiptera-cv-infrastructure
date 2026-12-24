@@ -8,9 +8,9 @@
 #   occiptera-cv-infrastructure  Contributor + User Access Administrator + App Configuration Data Owner on the resource group
 #                                (it owns the templates and writes the settings store's key-values)
 #   occiptera-cv-api             Contributor on the API app only, AcrPush on the registry
-#   occiptera-cv-media-worker    Contributor on the media job only, AcrPush on the registry
+#   occiptera-cv-media-worker    Contributor on the media and media playback jobs only (both run its image), AcrPush on the registry
 #   occiptera-cv-tracking-worker Contributor on the tracking job only, AcrPush on the registry
-#   occiptera-cv-training-worker Contributor on the training job only, AcrPush on the registry
+#   occiptera-cv-training-worker Contributor on the training job only (none while the job does not exist), AcrPush on the registry
 #   occiptera-cv-ui              Contributor on the web app's Static Web App only
 #   occiptera-cv-site            Contributor on the site's Static Web App only (when it exists)
 set -euo pipefail
@@ -60,26 +60,41 @@ grant "User Access Administrator" "$GROUP_ID"
 grant "App Configuration Data Owner" "$GROUP_ID"
 echo "occiptera-cv-infrastructure AZURE_CLIENT_ID=$CLIENT"
 
+# deploy_to <repo> <resource type> <resource>...: the identity and AcrPush on the registry always, so the repository can push its
+# image; Contributor on each of the resources that exist. A resource that does not exist yet (the GPU jobs, while enableGpuProfile
+# is off) gets no grant: run again after the infrastructure creates it.
 deploy_to() {
-  local repo="$1" resource="$2" type="$3"
-  if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "$resource" --resource-type "$type" -o none 2>/dev/null; then
-    echo "skipped $repo: $resource does not exist in $GROUP yet (for the GPU workers: enableGpuProfile is off); run again after the infrastructure creates it"
-    return 0
-  fi
+  local repo="$1" type="$2" resource
+  shift 2
   identity "$repo"
-  grant Contributor "$(resource_id "$resource" "$type")"
+  for resource in "$@"; do
+    if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "$resource" --resource-type "$type" -o none 2>/dev/null; then
+      echo "no Contributor for $repo on $resource: it does not exist in $GROUP yet (for the GPU workers: enableGpuProfile is off); run again after the infrastructure creates it"
+    else
+      grant Contributor "$(resource_id "$resource" "$type")"
+    fi
+  done
   grant AcrPush "$REGISTRY_ID"
   echo "$repo AZURE_CLIENT_ID=$CLIENT"
 }
 
-deploy_to occiptera-cv-api "${BASE}-api" Microsoft.App/containerApps
-deploy_to occiptera-cv-media-worker "${BASE}-media" Microsoft.App/jobs
-deploy_to occiptera-cv-tracking-worker "${BASE}-tracking" Microsoft.App/jobs
-deploy_to occiptera-cv-training-worker "${BASE}-training" Microsoft.App/jobs
+deploy_to occiptera-cv-api Microsoft.App/containerApps "${BASE}-api"
+deploy_to occiptera-cv-media-worker Microsoft.App/jobs "${BASE}-media" "${BASE}-media-playback"
+deploy_to occiptera-cv-tracking-worker Microsoft.App/jobs "${BASE}-tracking"
+deploy_to occiptera-cv-training-worker Microsoft.App/jobs "${BASE}-training"
 
 identity occiptera-cv-ui
 grant Contributor "$(resource_id "${BASE}-spa" Microsoft.Web/staticSites)"
 echo "occiptera-cv-ui AZURE_CLIENT_ID=$CLIENT"
+
+# The company site: only its own Static Web App, and no registry (it has no image). Where it is off there is nothing to grant.
+if [ "$DRY" != "--dry-run" ] && ! az resource show -g "$GROUP" -n "${BASE}-site" --resource-type Microsoft.Web/staticSites -o none 2>/dev/null; then
+  echo "skipped occiptera-cv-site: ${BASE}-site does not exist in $GROUP yet (enableSite is off); run again after the infrastructure creates it"
+else
+  identity occiptera-cv-site
+  grant Contributor "$(resource_id "${BASE}-site" Microsoft.Web/staticSites)"
+  echo "occiptera-cv-site AZURE_CLIENT_ID=$CLIENT"
+fi
 
 echo "Set AZURE_CLIENT_ID (per repository, from the lines above), AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP,"
 echo "ACR_NAME and SWA_NAME as variables of the '${ENVIRONMENT}' environment in each repository (scripts/set-environment-variables.sh)."

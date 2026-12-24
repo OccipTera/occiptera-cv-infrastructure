@@ -1,4 +1,4 @@
-"""Build one runtime bundle on THIS machine, for a local trial of the connector (design 10; the same steps as ``build-bundle.yml``, without GitHub).
+"""Build one runtime bundle on THIS machine, for a local trial of the connector (design 10; the same steps as the pipeline's publish-bundle.yml, without GitHub).
 
     python -m scripts.bundle.build_local --role-repo ../occiptera-cv-tracking-worker --core-repo ../occiptera-cv-core --version 0.0.1
 
@@ -31,7 +31,9 @@ import urllib.request
 from pathlib import Path
 
 from .assemble import bundles_yaml_entry, load_config
+from .locks import install_role_layer
 from .manifest import generate_key_pair
+from .staged import write_unsigned
 
 # The same standalone interpreter the pipeline uses (keep in step with the env block of build-bundle.yml).
 PBS_RELEASE = "20261124"
@@ -73,6 +75,12 @@ def _output(command: list[str], *, env: dict[str, str] | None = None) -> str:
     if result.returncode != 0:
         raise BuildError(f"{command[0]} failed: {result.stderr.strip()[-400:]}")
     return result.stdout.strip()
+
+
+def _last_line(text: str) -> str:
+    """The last non-empty line of a command's output ('' when there is none)."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
 
 
 def download_python(platform: str, cache: Path, base: Path) -> Path:
@@ -179,11 +187,12 @@ def copy_package_data(src: Path, code: Path, packages: list[str]) -> list[str]:
 def read_facts(py: Path, config, src: Path, role_site: Path) -> tuple[str, str]:
     """The CUDA architectures the PyTorch wheel was built for, and the workloads the role's handlers carry."""
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(src), str(role_site)])}
-    caps = _output([str(py), "-c",
-                    "import torch; print(','.join(sorted({a.split('_')[1][:-1] + '.' + a.split('_')[1][-1] "
-                    "for a in torch.cuda.get_arch_list() if a.startswith('sm_')})))"], env=env)
+    caps = _last_line(_output([str(py), "-c",
+                               "import torch; print(','.join(sorted({a.split('_')[1][:-1] + '.' + a.split('_')[1][-1] "
+                               "for a in torch.cuda.get_arch_list() if a.startswith('sm_')})))"], env=env))
     first = config.code_packages[0]
-    kinds = _output([str(py), "-c", f"from {first}.main import load_handlers; print(','.join(sorted(k.value for k in load_handlers())))"], env=env)
+    # The last non-empty line: anything the worker prints while it is imported must not break the list.
+    kinds = _last_line(_output([str(py), "-c", f"from {first}.main import load_handlers; print(','.join(sorted(k.value for k in load_handlers())))"], env=env))
     if not caps or not kinds:
         raise BuildError("could not read the CUDA architectures or the handled workloads from the build")
     return caps, kinds
@@ -240,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--signing-key-file", type=Path, help="sign with the RELEASE private key (a PEM file you keep safe) instead of a throwaway one, "
                         "for a bundle meant for a deployed environment; needs --code-key-master-file too")
     parser.add_argument("--code-key-master-file", type=Path, help="the text of the BUNDLE_CODE_KEY_MASTER secret, in a file (never in a repository)")
+    parser.add_argument("--stage-only", action="store_true", help="the pipeline's build job: stop after the build and write the UNSIGNED material "
+                        "(the three layer archives, bundle.yaml and the facts) to --out/unsigned; no key is read, nothing is signed")
     parser.add_argument("--upload-azurite", action="store_true", help="copy the result into a local Azurite container")
     parser.add_argument("--azurite-connection-string", default=AZURITE_CONNECTION_STRING)
     args = parser.parse_args(argv)
@@ -263,11 +274,19 @@ def main(argv: list[str] | None = None) -> int:
         py = download_python(platform, out / "cache", base)
         install_torch(py, config.torch_version, config.torchvision_version, config.cuda)
         role_site = role_dir / "site-packages"
-        install_role_wheels(py, lock, role_site)
+        install_role_layer(config, role_repo, role_dir, py, _run, PIP_CACHE, legacy=lambda: install_role_wheels(py, lock, role_site))
         copy_extra_files(config, role_repo, role_dir)
         stage_sources(config, role_repo, core_repo, src)
         compile_code(py, config, src, role_site, work, code)
         caps, kinds = read_facts(py, config, src, role_site)
+
+        if args.stage_only:
+            if args.signing_key_file or args.code_key_master_file or args.upload_azurite:
+                raise BuildError("--stage-only reads no key and uploads nothing: the sign and publish jobs do those")
+            unsigned = write_unsigned(out / "unsigned", config_path=role_repo / args.config, config=config, base_dir=base, role_dir=role_dir, code_dir=code,
+                                      version=args.version, platform=platform, capabilities=caps, kinds=kinds, mtime=int(time.time()))
+            print(f"Staged {config.role} {args.version} for {platform} (unsigned) in {unsigned}")
+            return 0
 
         if bool(args.signing_key_file) != bool(args.code_key_master_file):
             raise BuildError("--signing-key-file and --code-key-master-file go together")
@@ -295,13 +314,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Built {release['role']} {release['version']} for {platform} in {bundle_out}")
     print(f"  workloads: {kinds}")
     print(f"  CUDA architectures: {caps}")
-    print("The API's bundles.yaml entry for this build (the key is `bundles:` in foundry_api/compute/bundles.yaml):")
+    print("The API's bundles.yaml entry for this build (the key is `bundles:` in compute/bundles.yaml):")
     print("  " + json.dumps(bundles_yaml_entry(release, [platform])))
     if args.signing_key_file:
         print("Upload it to the deployed environment with scripts.bundle.publish_hosted (it checks the signature first).")
     else:
         print("Run the connector against it with:")
-        print(f"  foundry-connector run --dev --api <your local API> --trusted-key-file {out / 'dev-keys' / 'public-key.b64'}")
+        print(f"  the connector CLI: run --dev --api <your local API> --trusted-key-file {out / 'dev-keys' / 'public-key.b64'}")
     return 0
 
 

@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print()
     print(f"Published {entry['role']} {entry['version']} ({entry['platform']}).")
-    print("The API's bundles.yaml entry (foundry_api/compute/bundles.yaml, under `bundles:`):")
+    print("The API's bundles.yaml entry (compute/bundles.yaml, under `bundles:`):")
     print(f"  {entry['role']}: {{ version: \"{entry['version']}\", manifestSha256: \"{entry['manifestSha256']}\", platforms: [\"{entry['platform']}\"] }}")
     return 0
 

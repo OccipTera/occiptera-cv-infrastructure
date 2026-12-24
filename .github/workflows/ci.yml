@@ -58,4 +58,20 @@ jobs:
         working-directory: api
         env:
           INFRA_DIR: ${{ github.workspace }}/infra
-        run: python -m pytest -q foundry_api/tests/test_infra_settings.py
+        run: |
+          pkg=occiplab_api
+          [ -f "$pkg/tests/test_infra_settings.py" ]
+          python -m pytest -q "$pkg/tests/test_infra_settings.py"
+
+  names:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: No old product name outside .naming-allowlist
+        shell: bash
+        run: bash scripts/check-names.sh
+      - name: The check itself fails when it should
+        shell: bash
+        run: bash scripts/check-names.sh --self-test

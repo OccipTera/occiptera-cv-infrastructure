@@ -1,6 +1,6 @@
 # occiptera-cv-infrastructure
 
-The CV Foundry Azure infrastructure: Bicep templates, the Entra setup script, the deployment
+The OccipLab Azure infrastructure: Bicep templates, the Entra setup script, the deployment
 pipelines every other repository reuses, and the scripts that make the deployment identities.
 
 | Part | What it is |
@@ -12,13 +12,15 @@ pipelines every other repository reuses, and the scripts that make the deploymen
 | `scripts/setup-local-dev.sh` | Access for services you run on your own machine against dev: a service principal for your containers with the API's Worker role, and for it and for you the storage data roles, App Configuration Data Reader and Key Vault Secrets User; with `--queue-prefix` your own work queues; with `--env-file` the secrets file with the store's address and a generated `WORKER_SHARED_SECRET`. Run again to reuse it; it creates a secret only with `--env-file` |
 | `scripts/prune_registry.py` | Removes old images from the dev registry; the deploy workflow runs it after each dev deployment (see [Registry pruning](#registry-pruning-dev)). Without `--delete` it only says what it would remove |
 | `scripts/set-environment-variables.sh` | Sets the GitHub Environment variables every repository's pipeline reads |
+| `.github/workflows/publish-bundle.yml`, `scripts/bundle/` | Builds, signs and publishes a worker's runtime bundle and opens the API pull request that pins it (see [Runtime bundles](#runtime-bundles)) |
 | `tests/` | Checks the workflows and the templates agree with each other |
 
 ## What the templates create
 Monitoring (daily-capped), managed identities, Storage (Tables/Blob/Queues, no account keys), Redis
 (optional; off in `dev`, on in `prod`), Key Vault (RBAC), ACR (identity pulls), a Container Apps
 environment (Consumption plus an optional serverless T4 GPU profile), the API container app
-(`cvf-<env>-api`), a Static Web App (`cvf-<env>-spa`), and the queue-driven worker Jobs: `media`
+(`cvf-<env>-api`), a Static Web App (`cvf-<env>-spa`), with `enableSite` (on in `dev.bicepparam`, off in
+`prod.bicepparam`) a second Free Static Web App for the company site (`cvf-<env>-site`), and the queue-driven worker Jobs: `media`
 (CPU) and `tracking` and `training` (T4 profile, only when `enableGpuProfile` is true). Each worker
 job scales from zero on its queues, runs one message per execution (`WORKER_MODE=single`) and calls
 the API back with a token from its managed identity (`WORKER_API_SCOPE`).
@@ -117,6 +119,11 @@ Environment variables each repository needs: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID
 also need the secrets `CORE_TOKEN` (to read the core repository) and `CROSS_REPO_TOKEN` (for the
 cross-repository checks).
 
+Where `enableSite` is on, `occiptera-cv-site` has its own identity, which may change only `cvf-<env>-site` (the
+script skips it while that app does not exist). Create the `<env>` environment in that repository first;
+`set-environment-variables.sh` sets `SWA_NAME` to `cvf-<env>-site` for it and to `cvf-<env>-spa` for the others.
+To set up only the site, give the script an ids file that holds just the `occiptera-cv-site` line.
+
 Before the first deployment fill in `parameters/*.bicepparam`: `authIssuers`, `authClientId`,
 `authApiAudience` (from your Entra app registrations) and `corsOrigins`.
 
@@ -156,3 +163,32 @@ Rotate it when it may have been exposed:
 
 There is one key at a time: tickets already issued (valid for 30 minutes at most) fail once and the player asks for a
 new one.
+
+## Runtime bundles
+
+`publish-bundle.yml` is started by `gh workflow run` (a worker repository's `bundle-v*` tag workflow, or by hand) on the `development` branch. Its inputs are
+all untrusted and are checked before any secret is used (`scripts/bundle/validate_inputs.py`): role `tracking` or `training`, version `X.Y.Z`, core_ref `vX.Y.Z`,
+and for a published run role_ref = the worker's tag `bundle-vX.Y.Z` (the same version) on its `development` branch, with `bundle.yaml` naming the role and
+`requirements_core.txt` pinning core_ref.
+
+| Job | Holds | Does |
+|---|---|---|
+| `guard` | `contents: read` only (no environment, no secret, no variable, no `id-token`) | reads the worker with git only, validates, resolves the tag to a commit |
+| `build` | `contents: read` only (no environment, no secret, no `id-token`) | builds the worker's code into unsigned layer archives |
+| `sign` | environment `dev` (required reviewer: the one approval of a run): `BUNDLE_SIGNING_KEY`, `BUNDLE_CODE_KEY_MASTER` | this repository's code only: encrypts the code layer, signs the manifest; the key must be in `scripts/bundle/trusted_keys.json` |
+| `publish` | environment `bundle-publish`: Azure login (`AZURE_*`, `STORAGE_ACCOUNT`), no signing key | uploads (checks every digest and the signature first) |
+| `pin-api` | environment `bundle-publish`: `API_PR_APP_ID`, `API_PR_APP_KEY` (a GitHub App on `occiptera-cv-api` only) | re-reads the manifest from the container, verifies it, edits one block of the API's `bundles.yaml` and opens a pull request; never merges |
+
+A run asks for approval once, at `sign`: environment `dev` keeps its required reviewer, so the owner approves right before the signing keys are used (after the build).
+`publish` and `pin-api` use environment `bundle-publish`: no required reviewer, a deployment branch policy of `development` only, the variables `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `STORAGE_ACCOUNT` and the secrets `API_PR_APP_ID`, `API_PR_APP_KEY`, and its own Azure federated credential (subject
+`environment:bundle-publish`). The App key therefore never shares an environment with the signing key, and `deploy.yml` keeps its gate on `dev`. Re-running only a failed
+`publish` or `pin-api` job does not ask again (same inputs, same workflow commit, artifacts kept 1 day).
+
+Setup, in this order, before the first run after the merge (until then a run asks three times, on `dev`): create environment `bundle-publish` with a deployment branch
+policy of `development` only and no reviewer; set its variables and secrets (copy them from `dev`, then delete the `API_PR_APP_*` secrets from `dev`); create the
+federated credential for subject `environment:bundle-publish` on the identity `AZURE_CLIENT_ID` names; merge. GitHub creates a missing environment on first use with
+no branch policy, so create it before the merge. A build-only run (`publish` off) needs no approval and no environment.
+
+`scripts/bundle/trusted_keys.json` lists the public keys the pipeline accepts (the same ones the connector embeds); changing it is a reviewed pull request.
+`build_local.py` still builds and signs on one machine (with a throwaway key); `--stage-only` is the pipeline's build half. `build-bundle.yml` is not used.

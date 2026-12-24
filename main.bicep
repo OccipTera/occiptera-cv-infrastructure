@@ -1,4 +1,4 @@
-// CV Foundry — infrastructure: monitoring, identities, storage, Redis, Key Vault, registry, the Container Apps
+// OccipLab — infrastructure: monitoring, identities, storage, Redis, Key Vault, registry, the Container Apps
 // environment, the API, the SPA, and the queue-driven worker Jobs (media on CPU, tracking and training on the T4 profile).
 // Compiled and linted clean (CI checks it on every change); not yet deployed: run a what-if first (infra/README.md).
 targetScope = 'resourceGroup'
@@ -26,6 +26,8 @@ param enableGpuProfile bool = true
 param enableRedis bool = true
 @description('Let users run work on their own machines (the connector API, run tokens, the private bundle container). Off by default.')
 param enableMachines bool = false
+@description('A second Static Web App (Free) for the company site. Off by default.')
+param enableSite bool = false
 @secure()
 @description('Signs run tokens when enableMachines is on: at least 32 random bytes, passed in by the deployment pipeline (RUN_TOKEN_SIGNING_KEY).')
 param runTokenSigningKey string = ''
@@ -118,6 +120,11 @@ module acaEnv 'modules/aca-env.bicep' = {
 module swa 'modules/swa.bicep' = {
   name: 'swa'
   params: { name: '${base}-spa' }
+}
+
+module site 'modules/swa.bicep' = if (enableSite) {
+  name: 'site'
+  params: { name: '${base}-site' }
 }
 
 var connectorWebUrl = empty(webAppUrl) ? 'https://${swa.outputs.defaultHostname}' : webAppUrl
@@ -218,7 +225,7 @@ module mediaJob 'modules/worker-job.bicep' = {
 }
 
 // Playback copies (#74 stage 3): the same media-worker image on its own queue, so a long copy never holds up probes, quality
-// checks or exports. 4 vCPU and 8 GiB, up to 4 hours per copy. Nothing is queued unless PLAYBACK_COPY_ENABLED is on (playbackCopyEnabled).
+// checks or exports. 4 vCPU and 8 GiB, up to 40 minutes per copy. Nothing is queued unless PLAYBACK_COPY_ENABLED is on (playbackCopyEnabled).
 module playbackJob 'modules/worker-job.bicep' = {
   name: 'job-media-playback'
   params: {
@@ -238,11 +245,15 @@ module playbackJob 'modules/worker-job.bicep' = {
     blobEndpoint: storage.outputs.blobEndpoint
     apiUrl: workerApiUrl
     apiScope: workerApiScope
-    // The copy's own limit is 4 hours (playback_copy_timeout_seconds); the job outlives it by 1 hour 10 minutes, so the worker can
-    // read the index, report a timeout and clean up before the platform stops it. Each copy running costs up to $0.432 an hour
-    // (two at once unless the parameter file says otherwise).
+    // The copy's own limit is 40 minutes (PLAYBACK_COPY_TIMEOUT_SECONDS below); the job outlives it by 20 minutes, so the worker can
+    // read the index, report a timeout and clean up before the platform stops it. The job is short on purpose (#254): a replica that
+    // never starts working was billed for the whole timeout (two of them, 4.3 hours each, cost CA$7.71 in dev). The longest real copy
+    // took 5.5 minutes. Each copy running costs up to $0.432 an hour (two at once unless the parameter file says otherwise).
     maxExecutions: playbackMaxExecutions
-    replicaTimeoutSeconds: 15600
+    replicaTimeoutSeconds: 3600
+    env: [
+      { name: 'PLAYBACK_COPY_TIMEOUT_SECONDS', value: '2400' }
+    ]
   }
 }
 
@@ -387,6 +398,7 @@ module budget 'modules/budget.bicep' = if (budgetAmount > 0 && !empty(budgetCont
 output workerIdentityPrincipalId string = identities.outputs.workerPrincipalId
 output apiUrl string = 'https://${api.outputs.fqdn}'
 output spaHostname string = swa.outputs.defaultHostname
+output siteHostname string = enableSite ? site!.outputs.defaultHostname : ''
 output registryLoginServer string = acr.outputs.loginServer
 output storageAccount string = storage.outputs.accountName
 output appConfigEndpoint string = enableAppConfiguration ? appconfig!.outputs.endpoint : ''
