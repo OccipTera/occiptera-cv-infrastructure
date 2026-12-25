@@ -91,6 +91,9 @@ the API app does not run an image from the registry, it deletes nothing and the 
 reads again, and spares what has since been tagged or deployed. It refuses any environment
 but dev. A removed image cannot be deployed again: to go back that far, build it again from its commit.
 
+A weekly workflow (`prune-registry.yml`, Mondays 03:17 UTC, dev only, the same concurrency group as the deployment) runs it too, so the
+registry is trimmed between deployments. Started by hand it is a dry run unless its `delete` input is ticked.
+
 To see what it would remove, changing nothing:
 ```
 python scripts/prune_registry.py --environment dev --registry <name> --resource-group <group>
