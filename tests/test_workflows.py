@@ -201,3 +201,23 @@ def test_the_builders_dependencies_are_installed_from_a_hashed_lock():
 
 def test_the_unused_reusable_bundle_workflow_says_so():
     assert "NOT USED BY THE PIPELINE" in (WORKFLOWS / "build-bundle.yml").read_text(encoding="utf-8")
+
+
+def test_the_weekly_prune_is_dev_only_and_deletes_only_when_asked():
+    workflow = _load("prune-registry.yml")
+    triggers = _triggers(workflow)
+    assert triggers["schedule"] and "cron" in triggers["schedule"][0]
+    delete = triggers["workflow_dispatch"]["inputs"]["delete"]
+    assert delete["type"] == "boolean" and delete["default"] is False  # a manual run is a dry run by default
+    job = workflow["jobs"]["prune"]
+    assert job["environment"] == "dev"
+    assert workflow["concurrency"]["group"] == "infra-dev"  # shared with the dev deployment
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    text = (WORKFLOWS / "prune-registry.yml").read_text(encoding="utf-8")
+    assert "--environment dev" in text and "prod" not in text.replace("production", "")
+    assert text.count("--delete") == 1 and 'if [ "$DELETE" = "true" ]' in text
+    assert "github.event_name == 'schedule' || inputs.delete" in text
+    deploy = (WORKFLOWS / "deploy.yml").read_text(encoding="utf-8")
+    assert "group: infra-${{ inputs.environment || 'dev' }}" in deploy
+    for variable in ("ACR_NAME", "AZURE_RESOURCE_GROUP", "AZURE_CLIENT_ID"):
+        assert f"vars.{variable}" in text and f"vars.{variable}" in deploy
