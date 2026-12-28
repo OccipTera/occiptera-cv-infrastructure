@@ -56,13 +56,21 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
       - uses: docker/setup-buildx-action@v4
+      - name: Take the commit time as the build's fixed timestamp
+        id: epoch
+        # Same commit, same file times: pip, compileall and downloads stop stamping the build time into the layers.
+        run: echo "value=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
       - name: Build ${{ inputs.name }}
         uses: docker/build-push-action@v7
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.dockerfile }}
-          load: true
+          # Loaded into the runner (not pushed) so the scan below runs first; the push step pushes this same image.
+          # rewrite-timestamp sets every file time in the layers to SOURCE_DATE_EPOCH, so layers of unchanged content get the same digest.
+          outputs: type=docker,rewrite-timestamp=true
           tags: ${{ inputs.name }}:ci
+          build-args: |
+            SOURCE_DATE_EPOCH=${{ steps.epoch.outputs.value }}
           secrets: |
             core_token=${{ secrets.core_token }}
           cache-from: ${{ inputs.layer-cache && format('type=gha,scope={0}', inputs.name) || '' }}
