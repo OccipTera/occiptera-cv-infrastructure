@@ -1,0 +1,45 @@
+name: Prune dev registry
+# Removes old images from the dev registry every week (scripts/prune_registry.py), so it stays under its size limit between
+# deployments. The deploy workflow only prunes when infrastructure files change. The script keeps the newest images of each
+# repository and everything a container app, a revision or a job uses, and it deletes nothing when it cannot read all of that.
+# A manual run is a dry run (it only says what it would remove) unless "delete" is ticked. Dev only.
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays, 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Really delete (leave off for a dry run that only lists what would go)
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+# The same group as the dev deployment, so a prune never overlaps one.
+concurrency:
+  group: infra-dev
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Remove old images from the dev registry
+        env:
+          REGISTRY: ${{ vars.ACR_NAME }}
+          GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          # A scheduled run has no inputs and always deletes; a manual run deletes only when asked.
+          DELETE: ${{ github.event_name == 'schedule' || inputs.delete }}
+        run: |
+          args=()
+          if [ "$DELETE" = "true" ]; then args+=(--delete); fi
+          python3 scripts/prune_registry.py --environment dev --registry "$REGISTRY" --resource-group "$GROUP" "${args[@]}"
